@@ -62,7 +62,20 @@ curl -s -X POST -H "X-User-Email: member@example.com" -H "Content-Type: applicat
 pytest
 ```
 
-Each test uses its own in-memory database. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics.
+Each test uses its own in-memory database. 84 tests in all. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency and the budget ledger with refund on cancel.
+
+| Test file | What it checks |
+|---|---|
+| `test_api.py` | Sign-in, catalogue, cart and order basics |
+| `test_stock.py` | Stock limit, stock board sort, insights, conference gear counts |
+| `test_office_rule.py` | Only the People team can send to an office |
+| `test_flags.py` | Flag threshold, People team approve and decline, flag and cancel |
+| `test_cancel_window.py` | Five-minute free cancel, cut-off, role and shipped checks |
+| `test_tracking_outbox.py` | Tracking emails once per tracking number; repeats send nothing |
+| `test_batch.py` | Sizes import, office batch totals, stale headcount |
+| `test_kpi_sort.py` | KPIs and spend by role; stock board order |
+| `test_webhook_idempotency.py` | Added 17 Dec 2026. Repeated event IDs change nothing; failed events can be retried |
+| `test_ledger.py` | Added 17 Dec 2026. Charges per line, refund on cancel, repeated cancel, month and year spend |
 
 ## Endpoints
 
@@ -78,18 +91,18 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `POST /orders` | any | Place an order. 201 when `placed` or `flagged`. 422 with `status: rejected`, `message` and `reason` otherwise. |
 | `GET /orders` (`?all=true`) | any; People team with `all` | The caller's orders. |
 | `GET /orders/{id}` | owner or People team | One order. |
-| `POST /orders/{id}/cancel` | owner or People team | Cancel: free for 5 minutes, then until the cut-off. |
+| `POST /orders/{id}/cancel` | owner or People team | Cancel: free for 5 minutes, then until the cut-off. Writes a reversal for each budget charge. A second cancel returns the order and changes nothing. Outside the window: 409. |
 | `POST /help/messages` | any | Help chat: FAQ answer, or escalation to the People team. |
 | `GET /gifting/bundles` | any | The three customer gifting bundles. |
 | `POST /gifting/requests` | any | Custom gifting request, sent to the People team. |
 | `GET /me` | any | Profile and sender defaults for the order form. |
 | `GET /admin/kpis` | manager, People team | KPIs from first-principles.md section 7. Spend change for the People team only. |
-| `GET /admin/spend?period=month\|year` | People team | Spend by team. |
+| `GET /admin/spend?period=month\|year` | People team | Spend by team, read from the budget ledger (charges minus reversals). |
 | `GET /admin/stock` | manager, People team | Stock board: out of stock, then low, then in stock, with an insight per SKU. |
 | `GET /admin/flags?status=` | People team (all); manager (own team, read-only) | Flagged orders with their context. |
 | `POST /admin/flags/{id}/decide` | People team | `{"decision": "approve" \| "decline", "note": "..."}`. Recorded; no Slack message. |
 | `GET /admin/batch?office=San Francisco` | People team | Office batch: counts by item and size, totals, headcount date, stale flag. |
-| `POST /webhooks/warehouse` | warehouse (secret) | Tracking (`type: tracking`) or stock (`type: stock`). Header `X-Warehouse-Secret`. |
+| `POST /webhooks/warehouse` | warehouse (secret) | Tracking (`type: tracking`) or stock (`type: stock`). Header `X-Warehouse-Secret`. An optional `event_id` makes a repeat return 200 `already_processed` with no further effect. |
 | `GET /healthz` | anyone | Liveness. Not under `/api`. |
 
 Rejections are 422 with a JSON body. Permission failures are 401 (no or unknown user) or 403 (wrong role). Cancel-window and status conflicts are 409.
@@ -133,6 +146,8 @@ app/
   routers/            HTTP routes, one module per area
   services/
     orders.py         carts, placement checks, receipts, cancellation
+    ledger.py         budget ledger: charges, reversals, idempotency keys
+    webhooks.py       warehouse events, processed once per event ID
     stock.py          stock limit and reservations
     flags.py          flag threshold, People team queue, decisions
     outbox.py         every outgoing message, recorded (stub delivery)

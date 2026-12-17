@@ -25,7 +25,7 @@ from app.constants import (
 )
 from app.errors import ApiError
 from app.models import Flag, Order
-from app.services import outbox
+from app.services import ledger, outbox
 from app.services.stock import release
 
 
@@ -116,6 +116,7 @@ def decide(
     if decision == "approve":
         flag.status = FLAG_APPROVED
         order.status = ORDER_PLACED
+        ledger.write_charges(session, order, now=now)  # flagged orders are charged on approval
         from app.services.orders import emit_receipts  # local import: orders imports flags
 
         emit_receipts(session, order)

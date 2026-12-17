@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.constants import CHANNEL_PEOPLE_TEAM, LIVE_ORDER_STATUSES, ROLE_PEOPLE_TEAM, STOCK_RANK
-from app.models import Order, OrderLine, OutboxMessage, Product, SiteVisit, Variant
+from app.models import LedgerEntry, Order, OrderLine, OutboxMessage, Product, SiteVisit, Variant
 from app.services.stock import stock_state
 
 
@@ -38,10 +38,15 @@ def period_bounds(period: str, as_of: datetime) -> tuple[datetime, datetime]:
 
 
 def spend_by_team(session: Session, start: datetime, end: datetime) -> dict[str, int]:
+    """Charges minus reversals per team, from the budget ledger (services/ledger.py), in cents.
+
+    Reversals are stored negative, so the sum is already charges minus reversals. A team whose
+    charge was reversed in the same period shows 0.
+    """
     rows = session.execute(
-        select(Order.sender_team, func.sum(Order.total_cost_cents))
-        .where(Order.status.in_(LIVE_ORDER_STATUSES), Order.placed_at >= start, Order.placed_at < end)
-        .group_by(Order.sender_team)
+        select(LedgerEntry.team, func.sum(LedgerEntry.amount))
+        .where(LedgerEntry.created_at >= start, LedgerEntry.created_at < end)
+        .group_by(LedgerEntry.team)
     ).all()
     return {team: int(total or 0) for team, total in rows}
 

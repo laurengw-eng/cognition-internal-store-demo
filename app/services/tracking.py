@@ -34,8 +34,12 @@ def apply_tracking(
     tracking_number: str,
     carrier: str,
     now: datetime | None = None,
+    commit: bool = True,
 ) -> list[OutboxMessage]:
-    """Store the tracking number and email sender and recipient. Returns the messages recorded now."""
+    """Store the tracking number and email sender and recipient. Returns the messages recorded now.
+
+    commit=False leaves the transaction open, so the webhook can record its event ID in the same one.
+    """
     now = now or utcnow()
     if order.tracking_number == tracking_number:
         return []  # repeat delivery of the same webhook
@@ -67,7 +71,8 @@ def apply_tracking(
         )
         if created:
             sent.append(message)
-    session.commit()
+    if commit:
+        session.commit()
     return sent
 
 
@@ -79,6 +84,7 @@ def apply_stock_update(
     lead_time_days: int | None,
     source: str,
     now: datetime | None = None,
+    commit: bool = True,
 ) -> Variant:
     """The vendor's count is the truth for availability (first-principles.md section 9)."""
     now = now or utcnow()
@@ -97,5 +103,6 @@ def apply_stock_update(
             received_at=now,
         )
     )
-    session.commit()
+    if commit:
+        session.commit()
     return variant

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -270,3 +270,43 @@ class SiteVisit(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime)
     duration_seconds: Mapped[int] = mapped_column(Integer)
+
+
+class WebhookEvent(Base):
+    """One warehouse event ID that was processed. A repeat of the ID changes nothing (services/webhooks.py).
+
+    Written in the same transaction as the event's effects, so a failed event leaves no row and can be retried.
+    """
+
+    __tablename__ = "webhook_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(100), unique=True)
+    event_type: Mapped[str] = mapped_column(String(20))  # tracking | stock
+    result: Mapped[str] = mapped_column(String(40))  # the result returned the first time
+    received_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class LedgerEntry(Base):
+    """Budget ledger. A charge per order line when it is placed (or approved, if flagged); a reversal on cancel.
+
+    Amounts are integer cents and signed: charges are positive, reversals are the equal and opposite
+    negative amount. Spend for a team and period is the sum of amounts (services/kpis.py).
+    """
+
+    __tablename__ = "ledger_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'charge' AND amount >= 0) OR (kind = 'reversal' AND amount <= 0)",
+            name="ck_ledger_entries_sign",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team: Mapped[str] = mapped_column(String(60), index=True)  # the sender's team, as the order records it
+    office: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    amount: Mapped[int] = mapped_column(Integer)  # cents; signed
+    kind: Mapped[str] = mapped_column(String(10))  # charge | reversal
+    created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(120), unique=True)  # e.g. charge:12:34, reversal:charge:12:34

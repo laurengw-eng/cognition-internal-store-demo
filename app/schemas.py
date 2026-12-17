@@ -60,6 +60,8 @@ class FlagDecisionIn(BaseModel):
 
 class TrackingEventIn(BaseModel):
     type: Literal["tracking"]
+    # The warehouse's ID for this event. A repeat of it is answered 'already processed' (services/webhooks.py).
+    event_id: str | None = Field(default=None, min_length=1, max_length=100)
     order_ref: str = Field(min_length=1, max_length=20)
     tracking_number: str = Field(min_length=1, max_length=100)
     carrier: str = Field(min_length=1, max_length=60)
@@ -67,6 +69,7 @@ class TrackingEventIn(BaseModel):
 
 class StockEventIn(BaseModel):
     type: Literal["stock"]
+    event_id: str | None = Field(default=None, min_length=1, max_length=100)
     sku: str = Field(min_length=1, max_length=60)
     on_hand: int = Field(ge=0)
     lead_time_days: int | None = Field(default=None, ge=0)

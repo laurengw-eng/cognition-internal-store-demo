@@ -34,6 +34,10 @@ STOCK_LOW = "low_stock"
 STOCK_IN = "in_stock"
 STOCK_RANK = {STOCK_OUT: 0, STOCK_LOW: 1, STOCK_IN: 2}
 
+# Budget ledger entry kinds (services/ledger.py). Charges are positive, reversals negative.
+LEDGER_CHARGE = "charge"
+LEDGER_REVERSAL = "reversal"
+
 # Gear classes. Conference gear shows counts only to members (first-principles.md section 6).
 GEAR_MERCH = "merch"
 GEAR_CONFERENCE = "conference_gear"

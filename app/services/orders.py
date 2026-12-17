@@ -29,7 +29,7 @@ from app.constants import (
 from app.db import utcnow
 from app.errors import ApiError
 from app.models import Cart, CartLine, Office, Order, OrderLine, User, Variant
-from app.services import flags, outbox
+from app.services import flags, ledger, outbox
 from app.services.shipping import cancel_cutoff_for, earliest_date_needed, ship_by_for
 from app.services.stock import in_stock_message, release, reserve
 
@@ -222,6 +222,7 @@ def place_order(
         )
     else:
         order.status = ORDER_PLACED
+        ledger.write_charges(session, order, now=now)
         emit_receipts(session, order)
 
     session.delete(cart)
@@ -257,9 +258,15 @@ def in_cancel_window(order: Order, now: datetime, settings: Settings) -> bool:
 
 
 def cancel_order(session: Session, *, order: Order, user: User, settings: Settings, now: datetime | None = None) -> Order:
+    """Cancel inside the window: release the stock, close any open flag, reverse the budget charges.
+
+    Cancelling an order that is already cancelled changes nothing and returns it (idempotent).
+    """
     now = now or utcnow()
     if user.role != ROLE_PEOPLE_TEAM and order.placed_by_id != user.id:
         raise ApiError(403, {"message": "You can only cancel your own orders."})
+    if order.status == ORDER_CANCELLED:
+        return order
     if order.status not in (ORDER_PLACED, ORDER_FLAGGED):
         raise ApiError(409, {"message": f"An order that is {order.status} cannot be cancelled."})
     if not in_cancel_window(order, now, settings):
@@ -279,6 +286,7 @@ def cancel_order(session: Session, *, order: Order, user: User, settings: Settin
         order.flag.decision_note = "Cancelled by the orderer before a decision."
     order.status = ORDER_CANCELLED
     order.cancelled_at = now
+    ledger.reverse_charges(session, order, now=now)
     outbox.notify_contact(
         session,
         order,

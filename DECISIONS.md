@@ -132,10 +132,10 @@ Definitions from FP §7 (approved 17 Dec 2026). The baseline is not measured yet
 |---|---|---|
 | Average time on website per user | Mean of each user's average visit length over 30 days, in minutes. Data is `site_visits`, seeded with sample visits. | FP §7 (existing page-time analytics). **TO CONFIRM:** the averaging, and the real data source. |
 | Weekly requests to the People team | Count of People-team messages in the last 7 days: help escalations, flags, gifting requests. Each counts separately. | FP §7 ("repeat requests count separately"). **TO CONFIRM:** Slack history is not counted; the request log is this outbox. |
-| Month-over-month spend increase | This month to date, against the same number of days of last month. Spend is placed and shipped orders by sender team. None when last month is zero. People team only. | FP §7. **TO CONFIRM:** the same-days comparison (ours, to avoid a part month against a whole month). |
+| Month-over-month spend increase | This month to date, against the same number of days of last month. Spend is the budget ledger by sender team (from 17 Dec 2026; before that, placed and shipped orders). None when last month is zero. People team only. | FP §7. **TO CONFIRM:** the same-days comparison (ours, to avoid a part month against a whole month). |
 | Orders to the office | Placed or shipped orders to an office, this week. Also shows the count not placed by the People team. Target is zero for the latter. | FP §7 (zero except People team orders). |
 | Guard: completed orders | Placed or shipped orders in the last 7 days. | FP §7. **TO CONFIRM:** "completed" means placed or shipped. |
-| Spend by team | Monthly or yearly, by sender team at placement, placed and shipped orders only. People team only. | FP §6; Brief. **TO CONFIRM:** whether spend belongs to the sender's team or the requester's. |
+| Spend by team | Monthly or yearly, by sender team, from the budget ledger: charges minus reversals (from 17 Dec 2026; before that, placed and shipped orders at placement). People team only. | FP §6; Brief. **TO CONFIRM:** whether spend belongs to the sender's team or the requester's. |
 
 ## 12. Gifting
 
@@ -169,3 +169,41 @@ Definitions from FP §7 (approved 17 Dec 2026). The baseline is not measured yet
 - Design v4 screen 8, step 5 shows a cancel cut-off of "January 2" beside a sample order. That date is sample text, so no date is taken from it.
 - Design v4 stock figures (for example hoodie stock 212) are sample figures. Seed stock is per SKU and sample only.
 - Order references: the design's sample reads MRC-2291; this build starts at MRC-2001. The stock message uses the brief's wording ("50 in stock").
+
+---
+
+## Added 17 Dec 2026
+
+Three features from the owner's instruction of 17 Dec 2026. The instruction gave what to build. The reasons below are drawn from `docs/first-principles.md` (sections 6, 7, 10 and 11), because the owner's own words on the reasons were not in the brief. **TO CONFIRM** with the owner that each reason is right.
+
+### A. Idempotent warehouse webhooks
+
+- **What it does.** A warehouse event (`tracking` or `stock`) may carry an `event_id`. The first time an ID arrives, the event is processed and the ID is stored in `webhook_events`, whose `event_id` is unique. The ID is written in the same transaction as the event's effects. A repeat of the ID returns 200 with `{"result": "already_processed", "message": "already processed"}` and changes nothing: no tracking email, no stock change, no second outbox row. A failed event (unknown order, or an order that cannot take tracking) is rolled back with its ID, so the warehouse can retry it.
+- **Why.** Owner's instruction: a repeated warehouse message must not send a second tracking email or change stock again. Repeat emails are confusion the People team has to answer (first-principles.md section 7, "confusion and troubleshooting").
+- **Payments analogy.** Idempotent webhook handling, as in Stripe's event IDs: the receiver records each event ID it has handled, acknowledges a repeat, and does not act on it again.
+- **Open questions.**
+  - Should `event_id` be required? It is optional here, so existing callers and tests keep working. An event without an ID keeps the older rule: a tracking number already on the order sends nothing new.
+  - How long to keep `webhook_events` rows (retention period). Not set.
+  - A repeated ID with a different body is answered "already processed" and ignored. Should it be refused with 409 instead, so a warehouse fault shows?
+
+### B. Refund on cancel
+
+- **What it does.** Cancelling inside the cancel window writes one reversal per budget charge on the order: the same amount, negated, with the same team and office, keyed to the charge. Cancelling after the cut-off is refused (409) and writes nothing. Cancelling an order that is already cancelled returns the order (200) and writes nothing, so no charge is reversed twice. **Changed:** a second cancel used to return 409; it now returns 200.
+- **Why.** Owner's instruction: a cancelled order should stop counting against the team's budget. First-principles.md section 7 asks that any increase in spend is explained; an order that was cancelled but still counted would be an unexplained increase.
+- **Payments analogy.** Refund or void: a reversing entry that points at the original payment, so the history stays and nothing is deleted.
+- **Open questions.**
+  - Does a reversal refund a budget, or only offset the spend total? There is no budget balance yet, so today a reversal only lowers spend for the period it is written in.
+  - Which period does a reversal belong to: the month of cancellation (current build) or the month of the charge? A cancel in a later month shows negative spend in that month.
+  - Can the People team cancel outside the window? Still open (section 6). Current build: no, for anyone.
+  - Is a second cancel a 200 (current build) or a 409? Confirm the 200.
+
+### C. Budget ledger
+
+- **What it does.** A `ledger_entries` table holds `id`, `team`, `office`, `order_id`, `amount` (integer cents, signed), `kind` (`charge` or `reversal`), `created_at` and `idempotency_key` (unique). A non-flagged order writes one charge per order line, at unit cost times quantity. A flagged order writes its charges only when the People team approves it; a declined flagged order writes none. Cancelling writes the reversals (section B). `GET /api/admin/spend` sums the ledger by team for the month or year: charges minus reversals, since reversals are stored negative. The response shape is unchanged, and the month-over-month figure reads the same ledger.
+- **Why.** Owner's instruction: spend should come from the record of money committed, not from order status. Then a cancelled order drops out of spend, and a flagged order counts only once the People team has approved it (first-principles.md section 6: flags are the People team's decision; section 7: spend and any increase must be explained).
+- **Payments analogy.** A budget ledger built like a payment processor's balance transactions: entries are added, never edited, and the balance is the sum of the entries.
+- **Open questions.**
+  - Flagged orders: charged at approval (current build) or held at placement? Approval can fall in a later month than placement.
+  - Grain of the charge: one entry per order line at unit cost times quantity (current build). Confirm this, not one entry per unit.
+  - Team and office come from the order's sender snapshot, as spend already did. This does not settle the open question in section 11 (sender's team or requester's team).
+  - Existing databases: the ledger starts with this change. Orders placed before it have no entries, so their spend is not in the totals. There is no backfill; `python seed.py --reset` rebuilds the demo data with entries.

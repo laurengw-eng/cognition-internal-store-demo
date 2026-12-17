@@ -2,7 +2,7 @@
 
 The Python backend for an internal merch store built for Cognition. Staff order merch for events, recruiting and marketing. The People team approves large orders and handles office batches.
 
-This is a demo, built for a portfolio and for interview discussion. It shows the thinking behind the merch store: stock limits, the office rule, flags for large orders, the cancel window, tracking, and the People team's view. Stubs stand in for everything that touches another system.
+This is a demo, built for cognition phase 1, and iterated on for my portfolio. It shows the thinking behind the merch store: stock limits, the office rule, flags for large orders, the cancel window, tracking, and the People team's view. Stubs stand in for everything that touches another system.
 
 - Rules and their sources: [DECISIONS.md](DECISIONS.md)
 - Source of the rules: `docs/first-principles.md` in the people-ops case study (sections 6 to 11)

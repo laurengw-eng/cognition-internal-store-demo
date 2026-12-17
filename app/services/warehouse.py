@@ -43,16 +43,34 @@ class WarehouseClient(Protocol):
         """Stock updates since the last poll: [{sku, on_hand, lead_time_days?}]."""
 
 
-class StubWarehouseClient:
-    """STUB of the warehouse API. No network calls are made."""
+# STUB: the warehouse's answer for restock lead times, in days. Only the stub API holds these; the kit
+# path asks the API at decision time and never reads a figure stored in the database (owner's answer 2,
+# 17 Dec 2026). A SKU not listed is in stock and needs no restock, so the API answers 0.
+STUB_LEAD_TIMES = {"CG-HOOD-BLK-XL": 21, "CG-HOOD-GRY-XL": 21}
 
-    def __init__(self, lead_times: dict[str, int] | None = None, pending_updates: list[dict[str, Any]] | None = None):
+
+class StubWarehouseClient:
+    """STUB of the warehouse API. No network calls are made.
+
+    `unknown` lists SKUs the API has no figure for. For those, lead_time_days returns None, which means
+    the item cannot be approved for a ship-by kit (services/onboarding.py).
+    """
+
+    def __init__(
+        self,
+        lead_times: dict[str, int] | None = None,
+        pending_updates: list[dict[str, Any]] | None = None,
+        unknown: set[str] | None = None,
+    ):
         self._lead_times = dict(lead_times or {})
         self._pending = list(pending_updates or [])
+        self._unknown = set(unknown or ())
         self.pushed: list[dict[str, Any]] = []
 
     def lead_time_days(self, sku: str) -> int | None:
-        return self._lead_times.get(sku)
+        if sku in self._unknown:
+            return None
+        return self._lead_times.get(sku, 0)
 
     def push_demand(self, snapshot: dict[str, Any]) -> str:
         self.pushed.append(snapshot)

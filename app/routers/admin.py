@@ -20,7 +20,7 @@ from app.schemas import FlagDecisionIn, ReconciliationDecisionIn
 from app.services import flags as flag_service
 from app.services import reconciliation
 from app.services.batch import build_office_batch
-from app.services.kpis import kpis, month_over_month_pct, spend_report, stock_board
+from app.services.kpis import kpis, month_over_month_pct, spend_funding_report, spend_report, stock_board
 from app.views import flag_out, reconciliation_out
 
 router = APIRouter(prefix="/admin", tags=["people team admin"])
@@ -50,6 +50,18 @@ def get_spend(
     if period == "month":
         report["month_over_month_increase_pct"] = month_over_month_pct(session, moment)
     return report
+
+
+@router.get("/spend/funding")
+def get_spend_funding(
+    period: Literal["month", "year"] = "month",
+    as_of: date | None = Query(default=None, description="Any day in the month or year; default today"),
+    user: User = Depends(PEOPLE_ONLY),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Spend split by budget: company-funded (starter kits) and team-funded. People team only."""
+    moment = datetime.combine(as_of, time(12)) if as_of else utcnow()
+    return spend_funding_report(session, period, moment)
 
 
 @router.get("/stock")

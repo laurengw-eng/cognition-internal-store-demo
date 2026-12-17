@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.business_days import is_supported_country
+
 
 class CartLineIn(BaseModel):
     sku: str = Field(min_length=1, max_length=60)
@@ -42,6 +44,22 @@ class RecipientIn(BaseModel):
     city: str = Field(min_length=1, max_length=100)
     location_type: Literal["office", "home", "event", "other"]
     contact: str = Field(min_length=3, max_length=200, description="phone or email")
+    country: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=2,
+        description="ISO 3166-1 alpha-2, e.g. KR or AU. Holidays of this country count for ship-by. Blank means the origin country.",
+    )
+
+    @field_validator("country")
+    @classmethod
+    def _known_country(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        code = value.strip().upper()
+        if not is_supported_country(code):
+            raise ValueError(f"country {value!r} has no public holiday calendar; use an ISO 3166-1 alpha-2 code")
+        return code
 
 
 class OrderIn(BaseModel):

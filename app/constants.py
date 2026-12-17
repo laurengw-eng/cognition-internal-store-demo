@@ -37,6 +37,9 @@ STOCK_RANK = {STOCK_OUT: 0, STOCK_LOW: 1, STOCK_IN: 2}
 # Budget ledger entry kinds (services/ledger.py). Charges are positive, reversals negative.
 LEDGER_CHARGE = "charge"
 LEDGER_REVERSAL = "reversal"
+# Where the money comes from: a team's budget, or the company's (starter kits; owner's answer 3, 17 Dec 2026).
+FUNDING_TEAM = "team"
+FUNDING_COMPANY = "company"
 
 # Gear classes. Conference gear shows counts only to members (first-principles.md section 6).
 GEAR_MERCH = "merch"

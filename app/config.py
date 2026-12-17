@@ -33,9 +33,13 @@ class Settings:
     stale_headcount_days: int = 30
     # First-principles.md section 11: free cancellation for five minutes.
     free_cancel_minutes: int = 5
-    # Shipping schedule: ship_by = date needed - (processing + transit). To confirm.
-    processing_days: int = 2
+    # Shipping schedule, in business days (owner's answer, 17 Dec 2026): processing 1, transit 5 (UPS),
+    # plus a 1-day buffer. Public holidays in the origin and destination countries are skipped.
+    processing_days: int = 1
     transit_days: int = 5
+    shipping_buffer_days: int = 1
+    # Where stock ships from. Its holidays count with each destination's (services/business_days.py). TO CONFIRM.
+    origin_country: str = "US"
     # First-principles.md section 9: insight when stock is under about 40 days of demand.
     reorder_cover_days: int = 40
     demand_window_days: int = 30
@@ -51,6 +55,8 @@ def load_settings() -> Settings:
         low_stock_threshold=_int("LOW_STOCK_THRESHOLD", 20),
         stale_headcount_days=_int("STALE_HEADCOUNT_DAYS", 30),
         free_cancel_minutes=_int("FREE_CANCEL_MINUTES", 5),
-        processing_days=_int("PROCESSING_DAYS", 2),
+        processing_days=_int("PROCESSING_DAYS", 1),
         transit_days=_int("TRANSIT_DAYS", 5),
+        shipping_buffer_days=_int("SHIPPING_BUFFER_DAYS", 1),
+        origin_country=os.environ.get("ORIGIN_COUNTRY", "US"),
     )

@@ -45,8 +45,8 @@ Items marked **TO CONFIRM** need an owner's decision. The code works with the va
 | Sender is pre-filled from the profile and editable on the order | FP §10 step 2 | Editable fields: name, email, team, office. **TO CONFIRM:** whether email should be editable. |
 | Recipient: name, address, city, location type, contact (phone or email) are all required | FP §10 step 3 | Location types: office, home, event, other. **TO CONFIRM:** the list of location types. |
 | The orderer picks a date needed, never a ship date | FP §10 step 4; FP §11 | |
-| Date needed must allow processing plus transit: 2 + 5 days from today (7 days) | Ours | Earlier dates are refused. **TO CONFIRM:** the processing and transit days (env `PROCESSING_DAYS`, `TRANSIT_DAYS`). |
-| The system sets ship-by = date needed minus 7 days | FP §11 (shipping) | The schedule is recorded only. No carrier or warehouse pick job is created. |
+| Date needed must allow processing, transit and buffer: 1 + 5 + 1 = 7 business days from today | Owner's answer 1 (17 Dec 2026), UPS timelines | Earlier dates are refused. Business days skip weekends and public holidays of the origin and the destination country (`services/business_days.py`). Settings: `PROCESSING_DAYS`, `TRANSIT_DAYS`, `SHIPPING_BUFFER_DAYS`, `ORIGIN_COUNTRY`. The destination is the recipient's `country` (ISO code, blank means the origin). |
+| The system sets ship-by = date needed minus 7 business days (same window) | Owner's answer 1; FP §11 (shipping) | The schedule is recorded only. No carrier or warehouse pick job is created. |
 | Cart lines for one SKU are added together | Ours | |
 | Headcount and purpose are optional at placement | Ours | Flagged orders may lack them; the flag shows what is missing. **TO CONFIRM:** make purpose and headcount required for flagged orders. |
 | Order references start at MRC-2001 | Ours (design shows MRC-2291 as a sample) | |
@@ -62,9 +62,9 @@ Items marked **TO CONFIRM** need an owner's decision. The code works with the va
 
 - An order is flagged when the total quantity of one product (all sizes and colours together) is above the threshold. Default 100, so exactly 100 is not flagged. *Source: Brief (default 100 of one item); FP §6 (context-based flags, not a flat cap); FP §11 ("larger orders are flagged").*
 - **TO CONFIRM:** "above" versus "at or above"; counting per product versus per variant; the default value (env `FLAG_THRESHOLD`).
-- A flagged order is saved with status `flagged`, and its stock is reserved. The flag goes to the People team queue with purpose, date needed, location, headcount and sender team. *Source: Brief; FP §6.*
-- The People team decides: approve places the order and sends receipts; decline releases its stock and emails the sender. No Slack message is sent. *Source: FP §6; Brief.*
-- **TO CONFIRM:** the decline email to the sender (ours), and receipts being sent on approval rather than at submission (ours).
+- A flagged order is saved with status `flagged`, and its stock is reserved. The flag goes to the People team queue with purpose, date needed, location, headcount and the ordering team. It names the team, not the person. The team's manager is asked to follow up (`flag_follow_up`, by email); if the team has no manager on record, the People team queue gets a note instead. *Source: Brief; FP §6; owner's answer 8.*
+- The People team decides: approve places the order and sends receipts; decline releases its stock and notifies the ordering team's manager. The person who ordered is not contacted directly (owner's answer 8). No Slack message is sent. *Source: FP §6; Brief; owner's answer 8.*
+- **TO CONFIRM:** receipts being sent on approval rather than at submission (ours). Because the orderer gets no decline notice, they learn of a decline only through their manager.
 - A flag is closed when the order is cancelled before a decision. *Ours.* **TO CONFIRM.**
 - Approving a flagged order after its ship-by date is not blocked. **TO CONFIRM.**
 - Caps are phase two and are not enforced. *Source: Brief; FP §11.*
@@ -202,7 +202,7 @@ Three features from the owner's instruction of 17 Dec 2026. The instruction gave
 
 ### C. Budget ledger
 
-- **What it does.** A `ledger_entries` table holds `id`, `team`, `office`, `order_id`, `amount` (integer cents, signed), `kind` (`charge` or `reversal`), `created_at` and `idempotency_key` (unique). A non-flagged order writes one charge per order line, at unit cost times quantity. A flagged order writes its charges only when the People team approves it; a declined flagged order writes none. Cancelling writes the reversals (section B). `GET /api/admin/spend` sums the ledger by team for the month or year: charges minus reversals, since reversals are stored negative. The response shape is unchanged, and the month-over-month figure reads the same ledger.
+- **What it does.** A `ledger_entries` table holds `id`, `team`, `office`, `order_id`, `amount` (integer cents, signed), `kind` (`charge` or `reversal`), `created_at` and `idempotency_key` (unique). A non-flagged order writes one charge per order line, at unit cost times quantity. A flagged order writes its charges only when the People team approves it; a declined flagged order writes none. Cancelling writes the reversals (section B). `GET /api/admin/spend` sums the ledger by team for the month or year: charges minus reversals, since reversals are stored negative. The response shape is unchanged, and the month-over-month figure reads the same ledger. Each entry also carries a `funding` (`company` for starter kits, `team` otherwise); `GET /api/admin/spend/funding` splits the total by it (owner's answer 3).
 - **Why.** Owner's instruction: spend should come from the record of money committed, not from order status. Then a cancelled order drops out of spend, and a flagged order counts only once the People team has approved it (first-principles.md section 6: flags are the People team's decision; section 7: spend and any increase must be explained).
 - **Payments analogy.** A budget ledger built like a payment processor's balance transactions: entries are added, never edited, and the balance is the sum of the entries.
 - **Open questions.**
@@ -245,7 +245,7 @@ The owner's instruction of 17 Dec 2026 set these rules. Each one states what it 
   - Whether the newer-record-wins rule is right.
   - Whether one sheet covers every office, or each office sends its own file (the batch reports the latest import overall).
   - Whether a person missing from a later sheet should be removed. The build leaves them in place.
-  - The retention period (FP §8: "a retention rule"). Nothing is deleted.
+  - Resolved (owner's answer 6, 17 Dec 2026): sizes are kept for ever, and a row missing from a later sheet is never deleted. The newer-record-wins rule stays.
 
 ### F. Starter kit draft, the two fulfilment branches, and approval
 
@@ -255,12 +255,12 @@ The owner's instruction of 17 Dec 2026 set these rules. Each one states what it 
 - **Approval.** `POST /api/admin/starter-kits/{id}/approve` (People team only). It checks stock (the office for on-site, the warehouse for ship), reserves it, sets the status to `placed` and writes the ledger charges with the existing ledger rules (one charge per line, unit cost times quantity). Nothing ships until the task is checked off. **Owner 17 Dec**: "When the People team approves the draft kit, write the ledger charge."
 - **Decline.** `POST /api/admin/starter-kits/{id}/decline` (People team only). Ours: not in the brief, but a draft with no way out would stay open for ever. The kit is marked declined and its open tasks cancelled.
 - **Why.** Owner 17 Dec: "No charge and no shipment until the People team approves." FP §9: "Draft orders created from an insight go to the People team for approval before they reach the vendor. Nothing is sent automatically." The same rule is applied to kits.
-- **Ours.** The kit is not reserved at draft time, because a draft may be declined. A kit line that is out of stock at approval blocks it (409, with the SKU and "N in stock"). The People team must then choose another size.
+- **Ours.** The kit is not reserved at draft time, because a draft may be declined. A kit line that is out of stock at approval blocks it (409): "SKU (product colour size) is out of stock, so this kit cannot be approved yet." No substitutes in phase one (owner's answer 5); phase two is under consideration.
 - **Ours.** A kit drafted on site is not sent to the warehouse demand snapshot, because it never ships from the warehouse (`services/warehouse.py`). A kit cancelled after approval gives back its office stock or its warehouse stock, whichever it reserved.
 - **Ours.** `kind`, `employee_id`, `fulfilment`, `approved_by_id` and `approved_at` are new columns on the order. `placed_by_id` is now nullable, because the webhook places the draft, not a signed-in person. Only the People team can see a kit.
 - **TO CONFIRM.**
   - The kit contents and colours (see the repository note above). The hoodie colour is Black by default.
-  - Which team the kit is charged to: the sender is the People team, so spend lands in People. This is the same open question as section 11 (sender's team or requester's team).
+  - Resolved (owner's answer 3, 17 Dec 2026): kits are paid from the company budget, and attributed to the People team for onboarding kits. Any other kit is attributed to the team that ordered it. The ledger keeps the funding on each entry.
   - Whether approval should block on out-of-stock lines, or let the People team pick a substitute.
   - Whether the office stock should be reserved at approval, or checked once at drafting. The build reserves at approval.
   - The recipient of a shipped kit. The event has no address, so the draft says "To confirm with the new starter". Where the address comes from is open.
@@ -269,13 +269,14 @@ The owner's instruction of 17 Dec 2026 set these rules. Each one states what it 
 
 ### G. Ship-by from the start date
 
-- **What it does.** For a shipped kit: ship-by = start date − (processing days + the longest lead time among the kit's SKUs). A SKU with no lead time from the warehouse (0) uses the transit default (5 days). The processing and transit days are settings (env `PROCESSING_DAYS` = 2, `TRANSIT_DAYS` = 5). Example: start 11 Jan 2027, all SKUs in stock, ship-by 4 Jan 2027. Hoodie XL black, 21-day lead time, ship-by 19 Dec 2026.
-- **Why.** Owner 17 Dec: "work back from start date to latest ship date", using "processing 2 days + warehouse lead time for each SKU, default 5 days transit." The lead times come from the warehouse stub (`Variant.lead_time_days`).
-- **Source.** Owner 17 Dec; `services/shipping.py` (`kit_ship_by`); the lead-time source is FP §11 and the warehouse stub.
+- **What it does.** For a shipped kit: ship-by = start date minus the kit's window, counted in business days. The window is processing (1) + the longer of the restock lead time and transit (5), + a buffer (1). So 7 business days when every SKU is in stock, and 23 for a 21-day restock. Business days skip weekends and public holidays of the origin country and the destination country (the office's country, for a kit). The restock lead time is asked of the warehouse API when the kit is drafted, and again at approval. It is never read from a figure stored in the database (owner's answer 2). Example: start Mon 11 Jan 2027, all SKUs in stock: ship-by Wed 30 Dec 2026, because New Year's Day is skipped. A 21-day restock from the same start gives Fri 4 Dec 2026 with origin US and destination GB. `tests/test_onboarding.py` checks these dates.
+- **Why.** Owner's answers 1 and 2 (17 Dec 2026). Owner 17 Dec: "work back from start date to latest ship date." UPS timelines: Ground domestic 1 to 5 business days, Worldwide Expedited customs-cleared 2 to 5 business days. Processing 1 business day is our reading of "pickup in time for that day's processing"; the owner approved the UPS values as proposed, with holidays counted.
+- **Source.** Owner's answers 1 and 2; `services/shipping.py` (`kit_ship_by`, `ship_window_days`); `services/business_days.py`.
+- **Ours.** A restock lead time shorter than transit does not shorten the window: the longer of the two sets it. A SKU the warehouse API has no figure for blocks approval and says so (owner's answer 2). The kit is still drafted, so the People team can see it.
 - **TO CONFIRM.**
-  - The processing and transit days (2 and 5 are the owner's defaults as written, not confirmed).
-  - Whether transit is added on top of a restock lead time. The owner's wording can be read as a sum (21-day restock plus 5-day transit plus 2 days' processing, 28 days). The build reads a known lead time as replacing the transit default, giving 23 days. Confirm which.
-  - Whether a shipped kit that is approved late can still meet its ship-by. Nothing blocks it.
+  - Whether the warehouse API's lead times are business days or calendar days. The build treats them as business days.
+  - Whether a shipped kit that is approved late can still meet its ship-by. Nothing blocks it. Approval recomputes the ship-by from the API's figures at that moment.
+  - Whether the destination for a kit should be the office's country. The event has no address, so a starter who is travelling in another country is not covered. Owner's answer 1 names staff travel to Korea and Australia; the starter's own country needs to come with the event or the address.
 
 ### H. Check-off and the onboarding to-do
 
@@ -358,3 +359,31 @@ Phase two is the step the owner's rule names after trust is earned: the warehous
 - **Where it changes.** One place. In `services/reconciliation.py`, `open_tracking_change` would call the same approval step that `decide` runs now, with the system as the decider, and send the copies on the `warehouse` and `people_team` channels. The webhook, the outbox and the rule 1 to 3 handling stay as they are.
 - **Trigger.** The owner's decision. The evidence is the phase one record: how often the People team approved a held replacement, and how often the held replacement turned out to be a real change. Period not set (first-principles.md section 20, trade-off 10).
 - **Until then.** Every replacement waits in the People team's queue, and the decision is the endpoint above.
+
+
+## Owner's answers, 17 Dec 2026 (round two)
+
+The owner answered the open decisions on 17 Dec 2026. Each answer is recorded here with where it is applied. Items the owner did not answer keep their recommended defaults.
+
+| # | Answer | Applied in |
+|---|---|---|
+| 1 | Ship-by counts business days, with public holidays of the origin and the destination country. UPS values approved: processing 1, transit 5, buffer 1. | `services/business_days.py`, `services/shipping.py`; section 3 and rule G |
+| 2 | Restock lead time comes from the warehouse API, not a manual figure kept in the store. No figure from the API: the item cannot be approved, and the reason is said. | `services/onboarding.py` (`restock_lead_times`, approval); `services/warehouse.py` (`STUB_LEAD_TIMES` is stub data only) |
+| 3 | Kits are paid from the company budget. For reporting, an onboarding kit is attributed to the People team; any other kit to the team that ordered it. | `services/ledger.py` (`funding`), `GET /api/admin/spend/funding`; ledger section C |
+| 4 | Kit labels and contents do not matter yet. Keep the placeholder contents. | rule F (placeholder kept); no change |
+| 5 | Out of stock at approval: block with a clear message. No substitutes in phase one (phase two under consideration). | rule F, approval message |
+| 6 | Sizes are kept forever. No retention rule removes a leaver's sizes. Rows missing from a later sheet are not deleted. The newer-record-wins rule stays. | rule E; test `test_a_later_sheet_that_leaves_someone_out_keeps_their_row_and_sizes` |
+| 7 | Managers see counts only, no names. Already the build. | rule J; no change |
+| 8 | A flag names the ordering team. The People team asks that team's manager to follow up. The person who ordered is not contacted directly. | `services/flags.py` (`notify_team_manager`); section 5 |
+
+**Still open, recommended defaults kept until the owner says otherwise:**
+
+- Receipt on approval: none is sent.
+- Starter kit shipping address: "To confirm with the new starter".
+- Consent is recorded as a plain field on the event or sheet row, with no log of who gave it or when.
+- One sheet for all offices.
+- The headcount date is reset by an onboarding event.
+- The onboarding panel on screen 12 of the design is not drawn yet.
+
+**Ours, from answer 8:** a flag notice now goes to the manager (`flag_follow_up`, or `flag_no_manager` to the People team queue when none is on record). Before this change, the decline notice went to the orderer. It now goes to the manager as `flag_declined`. The orderer hears of a decline only through the manager.
+

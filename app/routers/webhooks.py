@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import utcnow
-from app.deps import get_session, get_settings
+from app.deps import get_session, get_settings, get_warehouse
 from app.errors import ApiError
 from app.schemas import OnboardingEventIn, WarehouseEventIn
 from app.services.onboarding import handle_onboarding_event
@@ -43,6 +43,7 @@ def onboarding_event(
     x_onboarding_secret: str | None = Header(default=None),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    warehouse=Depends(get_warehouse),
 ) -> dict:
     """An onboarding event from the HR system. Idempotent on event_id (services/onboarding.py).
 
@@ -52,4 +53,4 @@ def onboarding_event(
         raise ApiError(503, {"message": "Onboarding webhook is not configured (set ONBOARDING_WEBHOOK_SECRET)."})
     if not x_onboarding_secret or not hmac.compare_digest(x_onboarding_secret, settings.onboarding_webhook_secret):
         raise ApiError(401, {"message": "Wrong or missing X-Onboarding-Secret."})
-    return handle_onboarding_event(session, body, now=utcnow(), settings=settings)
+    return handle_onboarding_event(session, body, now=utcnow(), settings=settings, warehouse=warehouse)

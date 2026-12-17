@@ -87,7 +87,7 @@ def test_people_team_approval_places_the_order_and_sends_receipts(client, db):
     assert {m.recipient for m in receipts} == {"member@example.com", "recipient@example.com"}
 
 
-def test_people_team_decline_releases_stock_and_tells_the_sender(client, db):
+def test_people_team_decline_releases_stock_and_tells_the_team_manager_not_the_orderer(client, db):
     cart_id = make_cart(client, MEMBER, [("CG-HOOD-BLK-S", 50), ("CG-HOOD-BLK-M", 51)])
     order = client.post("/api/orders", json=order_body(cart_id), headers=H(MEMBER)).json()
     sku = db.scalar(select(Variant).where(Variant.sku == "CG-HOOD-BLK-S"))
@@ -99,7 +99,11 @@ def test_people_team_decline_releases_stock_and_tells_the_sender(client, db):
     db.expire_all()
     assert client.get(f"/api/orders/{order['id']}", headers=H(MEMBER)).json()["status"] == ORDER_DECLINED
     assert db.scalar(select(Variant).where(Variant.sku == "CG-HOOD-BLK-S")).reserved == 0
-    assert _outbox(db, "order_declined")
+    # Owner's answer 8: the person who ordered is not contacted directly. Marketing has no manager on record,
+    # so the People team queue gets the notice to follow up.
+    assert not _outbox(db, "order_declined")
+    assert not any(m.recipient == MEMBER for m in _outbox(db, "flag_declined_no_manager"))
+    assert _outbox(db, "flag_declined_no_manager")
 
 
 def test_only_people_team_decides_and_only_once(client, db):
@@ -127,3 +131,29 @@ def test_cancelling_a_flagged_order_closes_its_flag(client, db):
     assert late.status_code == 409
     assert client.get(f"/api/orders/{order['id']}", headers=H(MEMBER)).json()["status"] == "cancelled"
 
+
+
+def test_a_flag_names_the_ordering_team_and_asks_its_manager_to_follow_up(client, db):
+    # The manager (team Recruiting) orders 101 hoodies: flagged. The manager of Recruiting gets the follow-up.
+    cart_id = make_cart(client, MANAGER, [("CG-HOOD-BLK-S", 50), ("CG-HOOD-BLK-M", 51)])
+    client.post("/api/orders", json=order_body(cart_id), headers=H(MANAGER))
+
+    queue = _outbox(db, "flag")
+    assert len(queue) == 1
+    assert "Ordering team: Recruiting" in queue[0].body
+    assert "manager of Recruiting to follow up" in queue[0].body
+    assert "manager@example.com" not in queue[0].body  # the flag names the team, not the person
+
+    follow_up = _outbox(db, "flag_follow_up")
+    assert len(follow_up) == 1
+    assert follow_up[0].recipient == MANAGER
+    assert follow_up[0].channel == "email"
+
+
+def test_the_flag_context_names_the_team_not_the_person(client, db):
+    cart_id = make_cart(client, MANAGER, [("CG-HOOD-BLK-S", 50), ("CG-HOOD-BLK-M", 51)])
+    client.post("/api/orders", json=order_body(cart_id), headers=H(MANAGER))
+    flag = db.scalars(select(Flag)).one()
+    assert flag.context["sender_team"] == "Recruiting"
+    assert "placed_by" not in flag.context
+    assert MANAGER not in str(flag.context)

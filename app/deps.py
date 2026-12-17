@@ -31,6 +31,10 @@ def get_settings(request: Request) -> Settings:
     return settings
 
 
+def get_warehouse(request: Request):  # noqa: ANN201 - returns the WarehouseClient on app.state
+    return request.app.state.warehouse
+
+
 def current_user(request: Request, session: Session = Depends(get_session)) -> User:
     email = (request.headers.get("X-User-Email") or "").strip().lower()
     if not email:

@@ -1,5 +1,6 @@
 SQLAlchemy==2.0.59
 fastapi==0.168.3
+holidays==0.80
 httpx==0.29.0
 pydantic==2.14.4
 pydantic_core==2.50.5

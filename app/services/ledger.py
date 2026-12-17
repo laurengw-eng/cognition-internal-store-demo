@@ -17,7 +17,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.constants import LEDGER_CHARGE, LEDGER_REVERSAL
+from app.constants import FUNDING_COMPANY, FUNDING_TEAM, LEDGER_CHARGE, LEDGER_REVERSAL, ORDER_KIND_KIT
 from app.models import LedgerEntry, Order
 
 
@@ -30,6 +30,7 @@ def _post(
     key: str,
     team: str,
     office: str | None,
+    funding: str,
     now: datetime,
 ) -> LedgerEntry:
     existing = session.scalar(select(LedgerEntry).where(LedgerEntry.idempotency_key == key))
@@ -41,12 +42,22 @@ def _post(
         order_id=order.id,
         amount=amount,
         kind=kind,
+        funding=funding,
         created_at=now,
         idempotency_key=key,
     )
     session.add(entry)
     session.flush()
     return entry
+
+
+def funding_for(order: Order) -> str:
+    """Starter kits are paid from the company budget. Every other order is paid from its team's budget.
+
+    Reporting attribution is separate: a kit is attributed to the sender's team, which is People for
+    onboarding kits (owner's answer 3, 17 Dec 2026).
+    """
+    return FUNDING_COMPANY if order.kind == ORDER_KIND_KIT else FUNDING_TEAM
 
 
 def write_charges(session: Session, order: Order, *, now: datetime) -> list[LedgerEntry]:
@@ -61,6 +72,7 @@ def write_charges(session: Session, order: Order, *, now: datetime) -> list[Ledg
             key=f"charge:{order.id}:{line.id}",
             team=order.sender_team,
             office=order.sender_office,
+            funding=funding_for(order),
             now=now,
         )
         for line in order.lines
@@ -81,6 +93,7 @@ def reverse_charges(session: Session, order: Order, *, now: datetime) -> list[Le
             key=f"reversal:{charge.idempotency_key}",
             team=charge.team,
             office=charge.office,
+            funding=charge.funding or FUNDING_TEAM,
             now=now,
         )
         for charge in charges

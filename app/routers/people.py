@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.constants import ORDER_KIND_KIT, ROLE_MANAGER, ROLE_PEOPLE_TEAM, TASK_OPEN
 from app.db import utcnow
-from app.deps import get_session, get_settings, require_roles
+from app.deps import get_session, get_settings, get_warehouse, require_roles
 from app.errors import ApiError
 from app.models import Employee, OnboardingTodo, Order, PeopleTask, User
 from app.schemas import KitDeclineIn
@@ -135,9 +135,12 @@ def approve_kit(
     user: User = Depends(PEOPLE_ONLY),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    warehouse=Depends(get_warehouse),
 ) -> dict:
     """Approve a draft kit: stock is reserved and the ledger is charged. Nothing ships until the task is done."""
-    order = onboarding.approve_kit(session, _kit(session, order_id), approver=user, now=utcnow())
+    order = onboarding.approve_kit(
+        session, _kit(session, order_id), approver=user, now=utcnow(), settings=settings, warehouse=warehouse
+    )
     return order_out(order, user, settings)
 
 

@@ -12,9 +12,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.constants import (
+    CHANNEL_EMAIL,
     CHANNEL_PEOPLE_TEAM,
     FLAG_APPROVED,
     FLAG_DECLINED,
@@ -22,11 +24,45 @@ from app.constants import (
     ORDER_DECLINED,
     ORDER_FLAGGED,
     ORDER_PLACED,
+    ROLE_MANAGER,
 )
 from app.errors import ApiError
-from app.models import Flag, Order
+from app.models import Flag, Order, User
 from app.services import ledger, outbox
 from app.services.stock import release
+
+
+def notify_team_manager(session: Session, order: Order, *, kind: str, subject: str, body: str) -> None:
+    """Send to the manager of the ordering team. The person who ordered is never contacted about a flag.
+
+    Owner's answer 8 (17 Dec 2026): a flag names the ordering team; the People team asks that team's manager
+    to follow up. If the team has no manager on record, the People team queue gets the message instead.
+    """
+    manager = session.scalar(
+        select(User).where(User.role == ROLE_MANAGER, User.team == order.sender_team).order_by(User.id).limit(1)
+    )
+    if manager is None:
+        outbox.enqueue(
+            session,
+            channel=CHANNEL_PEOPLE_TEAM,
+            kind=f"{kind}_no_manager",
+            recipient="people-team-queue",
+            subject=f"No manager on record for {order.sender_team}: {subject}",
+            body=f"{body}\nNo manager is recorded for {order.sender_team}, so the People team follows up.",
+            dedupe_key=f"{kind}:{order.ref}:people-team",
+            order_id=order.id,
+        )
+        return
+    outbox.enqueue(
+        session,
+        channel=CHANNEL_EMAIL,
+        kind=kind,
+        recipient=manager.email,
+        subject=subject,
+        body=body,
+        dedupe_key=f"{kind}:{order.ref}:manager",
+        order_id=order.id,
+    )
 
 
 def breaches_for(quantities_by_product: dict[str, int], threshold: int) -> dict[str, int]:
@@ -40,13 +76,11 @@ def open_flag(
     *,
     breaches: dict[str, int],
     threshold: int,
-    placed_by_email: str,
     now: datetime,
 ) -> Flag:
     missing = [name for name in ("purpose", "headcount") if getattr(order, name) in (None, "")]
     context = {
         "order_ref": order.ref,
-        "placed_by": placed_by_email,
         "sender_team": order.sender_team,
         "purpose": order.purpose,
         "date_needed": order.date_needed.isoformat(),
@@ -76,19 +110,28 @@ def open_flag(
         f"Needed by: {order.date_needed.isoformat()}",
         f"Location: {order.recipient_city}, {order.recipient_location_type}, {order.recipient_address}",
         f"Headcount: {order.headcount if order.headcount is not None else 'not given'}",
-        f"Placed by: {placed_by_email} ({order.sender_team})",
+        f"Ordering team: {order.sender_team}",
     ]
     if missing:
         body_lines.append(f"Missing context: {', '.join(missing)}")
+    body_lines.append(f"The People team asks the manager of {order.sender_team} to follow up. The person who ordered is not contacted directly.")
+    body = "\n".join(body_lines)
     outbox.enqueue(
         session,
         channel=CHANNEL_PEOPLE_TEAM,
         kind="flag",
         recipient="people-team-queue",
         subject=f"Flagged order {order.ref}",
-        body="\n".join(body_lines),
+        body=body,
         dedupe_key=f"flag:{order.ref}",
         order_id=order.id,
+    )
+    notify_team_manager(
+        session,
+        order,
+        kind="flag_follow_up",
+        subject=f"Flagged order {order.ref} from {order.sender_team}: please follow up",
+        body=body,
     )
     return flag
 
@@ -125,14 +168,13 @@ def decide(
         order.status = ORDER_DECLINED
         for line in order.lines:
             release(line.variant, line.quantity)
-        outbox.notify_contact(
+        notify_team_manager(
             session,
             order,
-            contact=order.sender_email,
-            role="sender",
-            kind="order_declined",
-            subject=f"Order {order.ref} was not approved",
-            body=f"The People team did not approve order {order.ref}. {note or ''}".strip(),
+            kind="flag_declined",
+            subject=f"Flagged order {order.ref} from {order.sender_team} was not approved",
+            body=f"The People team did not approve order {order.ref}. {note or ''}".strip()
+            + " Please follow up with the team. The person who ordered is not contacted directly.",
         )
     session.commit()
     return flag

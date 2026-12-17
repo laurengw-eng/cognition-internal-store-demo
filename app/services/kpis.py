@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.constants import CHANNEL_PEOPLE_TEAM, LIVE_ORDER_STATUSES, ROLE_PEOPLE_TEAM, STOCK_RANK
+from app.constants import CHANNEL_PEOPLE_TEAM, FUNDING_COMPANY, FUNDING_TEAM, LIVE_ORDER_STATUSES, ROLE_PEOPLE_TEAM, STOCK_RANK
 from app.models import LedgerEntry, Order, OrderLine, OutboxMessage, Product, SiteVisit, Variant
 from app.services.stock import stock_state
 
@@ -51,7 +51,32 @@ def spend_by_team(session: Session, start: datetime, end: datetime) -> dict[str,
     return {team: int(total or 0) for team, total in rows}
 
 
+def spend_by_funding(session: Session, start: datetime, end: datetime, funding: str) -> int:
+    """Charges minus reversals paid from one budget ('team' or 'company'), in cents. Entries from before the funding column count as team."""
+    total = session.scalar(
+        select(func.sum(LedgerEntry.amount)).where(
+            LedgerEntry.created_at >= start,
+            LedgerEntry.created_at < end,
+            func.coalesce(LedgerEntry.funding, FUNDING_TEAM) == funding,
+        )
+    )
+    return int(total or 0)
+
+
+def spend_funding_report(session: Session, period: str, as_of: datetime) -> dict[str, Any]:
+    """Spend split by the budget it came from: company (starter kits) or team."""
+    start, end = period_bounds(period, as_of)
+    return {
+        "period": period,
+        "from": start.date().isoformat(),
+        "to_exclusive": end.date().isoformat(),
+        "company_funded_cents": spend_by_funding(session, start, end, FUNDING_COMPANY),
+        "team_funded_cents": spend_by_funding(session, start, end, FUNDING_TEAM),
+    }
+
+
 def spend_report(session: Session, period: str, as_of: datetime) -> dict[str, Any]:
+    """Spend by team. Kits are attributed to the sender's team (People for onboarding kits). See spend_funding_report for the company-budget split."""
     start, end = period_bounds(period, as_of)
     by_team = spend_by_team(session, start, end)
     total = sum(by_team.values())

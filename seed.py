@@ -32,14 +32,14 @@ from app.models import Employee, Office, OfficeStock, Product, SiteVisit, User, 
 from app.services.sizes_sheet import import_sizes_sheet
 from app.services.orders import create_cart, normalise_address, place_order, sender_defaults
 from app.services.tracking import apply_tracking
-from app.services.warehouse import StubWarehouseClient, refresh_lead_times
+from app.services.warehouse import STUB_LEAD_TIMES, StubWarehouseClient, refresh_lead_times
 
 SIZES_SHEET_PATH = Path(__file__).parent / "data" / "sizes_sheet.csv"
 
 # STUB: placeholder offices. Not real addresses.
 OFFICES = [
-    {"name": "San Francisco", "address": "100 Placeholder Office Way, San Francisco, CA 94105"},
-    {"name": "London", "address": "100 Placeholder Office Way, London EC2A 1AA"},
+    {"name": "San Francisco", "address": "100 Placeholder Office Way, San Francisco, CA 94105", "country": "US"},
+    {"name": "London", "address": "100 Placeholder Office Way, London EC2A 1AA", "country": "GB"},
 ]
 
 # Sample stock held at the San Francisco office, for on-site kit assembly (DECISIONS.md, onboarding). STUB.
@@ -56,8 +56,6 @@ USERS = [
     {"email": "people@example.com", "name": "Sample People Team", "role": ROLE_PEOPLE_TEAM, "team": "People", "office": "San Francisco"},
 ]
 
-# Sample lead times from the warehouse stub (days). Hoodie XL is out, with a 3 week lead time.
-SAMPLE_LEAD_TIMES = {"CG-HOOD-BLK-XL": 21, "CG-HOOD-GRY-XL": 21}
 
 # Suggested substitute for out-of-stock hoodie sizes (design v4, product page). Rule is to confirm.
 SUBSTITUTES = {"CG-HOOD-BLK-XL": "CG-CREW-BLK-XL", "CG-HOOD-GRY-XL": "CG-CREW-BLK-XL"}
@@ -152,7 +150,14 @@ def seed_office_stock(session: Session, today: date) -> None:
 def seed_catalogue(session: Session) -> None:
     """Offices, users, products and their variants, and lead times from the warehouse stub."""
     for office in OFFICES:
-        session.add(Office(name=office["name"], address=office["address"], address_key=normalise_address(office["address"])))
+        session.add(
+            Office(
+                name=office["name"],
+                address=office["address"],
+                address_key=normalise_address(office["address"]),
+                country=office["country"],
+            )
+        )
     session.flush()
     offices = {o.name: o for o in session.scalars(select(Office))}
     for user in USERS:
@@ -190,7 +195,7 @@ def seed_catalogue(session: Session) -> None:
             )
         session.add(product)
     session.commit()
-    refresh_lead_times(session, StubWarehouseClient(lead_times=SAMPLE_LEAD_TIMES))
+    refresh_lead_times(session, StubWarehouseClient(lead_times=STUB_LEAD_TIMES))  # the stored copy is the API's answer, pulled
     seed_office_stock(session, utcnow().date())
 
 

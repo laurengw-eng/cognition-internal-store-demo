@@ -17,6 +17,7 @@ class Office(Base):
     name: Mapped[str] = mapped_column(String(100), unique=True)
     # STUB: seed data uses a placeholder address. Replace before any real use.
     address: Mapped[str] = mapped_column(String(300))
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)  # ISO 3166-1 alpha-2; None means the origin
     address_key: Mapped[str] = mapped_column(String(300), index=True)  # normalised, see services/orders.py
 
 
@@ -128,6 +129,7 @@ class Order(Base):
     recipient_city: Mapped[str] = mapped_column(String(100))
     recipient_location_type: Mapped[str] = mapped_column(String(20))
     recipient_contact: Mapped[str] = mapped_column(String(200))
+    recipient_country: Mapped[str | None] = mapped_column(String(2), nullable=True)  # None means the origin country
     to_office: Mapped[bool] = mapped_column(Boolean, default=False)
 
     date_needed: Mapped[date] = mapped_column(Date)  # the orderer's date; no ship date is chosen by them
@@ -416,5 +418,6 @@ class LedgerEntry(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
     amount: Mapped[int] = mapped_column(Integer)  # cents; signed
     kind: Mapped[str] = mapped_column(String(10))  # charge | reversal
+    funding: Mapped[str | None] = mapped_column(String(10), nullable=True)  # team | company; None means team
     created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     idempotency_key: Mapped[str] = mapped_column(String(120), unique=True)  # e.g. charge:12:34, reversal:charge:12:34

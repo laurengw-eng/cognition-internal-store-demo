@@ -54,7 +54,7 @@ curl -s -X POST -H "X-User-Email: member@example.com" -H "Content-Type: applicat
 
 # 2. Order (cart_id from step 1; the sender is pre-filled from the profile)
 curl -s -X POST -H "X-User-Email: member@example.com" -H "Content-Type: application/json" \
-  -d '{"cart_id":1,"recipient":{"name":"A Person","address":"1 Example St, Oakland, CA","city":"Oakland","location_type":"home","contact":"a@example.com"},"date_needed":"2027-01-20"}' \
+  -d '{"cart_id":1,"recipient":{"name":"A Person","address":"1 Example St, Oakland, CA","city":"Oakland","location_type":"home","contact":"a@example.com","country":"US"},"date_needed":"2027-01-20"}' \
   http://127.0.0.1:8000/api/orders
 ```
 
@@ -64,7 +64,7 @@ curl -s -X POST -H "X-User-Email: member@example.com" -H "Content-Type: applicat
 pytest
 ```
 
-Each test uses its own in-memory database. 126 tests in all: the 84 from before, plus the onboarding changes. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency, the budget ledger with refund on cancel, the onboarding webhook, starter kits (both branches, approval, check-off), the sizes import, and each role's view.
+Each test uses its own in-memory database. 152 tests in all: the 84 from before, plus the onboarding changes. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency, the budget ledger with refund on cancel, the onboarding webhook, starter kits (both branches, approval, check-off), the sizes import, and each role's view.
 
 | Test file | What it checks |
 |---|---|
@@ -79,6 +79,7 @@ Each test uses its own in-memory database. 126 tests in all: the 84 from before,
 | `test_webhook_idempotency.py` | Added 17 Dec 2026. Repeated event IDs change nothing; failed events can be retried |
 | `test_ledger.py` | Added 17 Dec 2026. Charges per line, refund on cancel, repeated cancel, month and year spend |
 | `test_onboarding.py` | Added 17 Dec 2026. Onboarding webhook (idempotent, consent off and on), ship-by, on-site and ship branches, approval, decline, check-off, consent withdrawal, start-date change |
+| `test_shipping_business_days.py` | Added 17 Dec 2026. Business days, public holidays of the origin and destination, order ship-by and the country check |
 | `test_sizes_and_roles.py` | Added 17 Dec 2026. Sizes sheet import rules, and what each role can see (member, manager, People team) |
 
 ## Endpoints
@@ -110,6 +111,7 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `start_date`, `sizes`, `consent`). Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |
 | `POST /admin/sizes/import` | People team | The sizes sheet as CSV text in the body. Upserts `employees`. STUB: see "Sizes sheet". |
 | `GET /admin/employees` | People team | Every employee row, with names and sizes. |
+| `GET /admin/spend/funding?period=` | People team | Spend split by budget: company-funded (starter kits) and team-funded. The team totals in `GET /admin/spend` are unchanged. |
 | `GET /admin/headcount` | manager (own team), People team (all teams) | Headcount and counts by size per team. No names, emails or ids. |
 | `GET /admin/onboarding?status=` | People team | Onboarding to-dos, with open tasks and the starter kit. |
 | `POST /admin/onboarding/{id}/check-off` | People team | Mark a to-do `appropriately_onboarded` when it has no open kit task and no draft kit. |
@@ -132,8 +134,8 @@ Rejections are 422 with a JSON body. Permission failures are 401 (no or unknown 
 
 1. **Consent off.** The employee and the to-do are stored. No sizes are stored and no kit is drafted. The to-do is checked off directly (`POST /api/admin/onboarding/{id}/check-off`).
 2. **Consent on.** The sizes are stored in `employees`, and a starter kit is drafted: one T-shirt and one Hoodie in their sizes, and one Drink bottle. The draft is `draft_pending_approval`. It is not charged and nothing ships until the People team approves it.
-3. **Branch, decided at drafting.** If the office holds the whole kit (`office_stock`), the kit is assembled on site. The People team gets the task "Assemble onboarding kit on site, office X, by <start date>" and a ping. Otherwise the People team gets "Ship kit by <date>". The ship-by date is the start date minus processing (2 days) and the longest lead time among the kit's SKUs, with 5 days' transit for a SKU with no lead time.
-4. **Approve.** `POST /api/admin/starter-kits/{id}/approve` reserves stock and writes the ledger charges.
+3. **Branch, decided at drafting.** If the office holds the whole kit (`office_stock`), the kit is assembled on site. The People team gets the task "Assemble onboarding kit on site, office X, by <start date>" and a ping. Otherwise the People team gets "Ship kit by <date>". The ship-by date is the start date minus the window in business days: processing (1), then the longer of the restock lead time and transit (5), then a buffer (1). Weekends and public holidays of the origin and the office's country are skipped. The restock lead time is asked of the warehouse API, not stored in the database. If the API has no lead time for a SKU, the kit cannot be approved until it does, and the People team is told why.
+4. **Approve.** `POST /api/admin/starter-kits/{id}/approve` reserves stock and writes the ledger charges. The charges are paid from the company budget (`funding = company`) and attributed to the People team. An item that is out of stock blocks approval, with the reason said. No substitutes are offered in phase one.
 5. **Check off.** `POST /api/admin/tasks/{id}/check-off` closes the task and marks the to-do `appropriately_onboarded`.
 
 Every rule and its open questions are in [DECISIONS.md](DECISIONS.md), under "Added 17 Dec 2026 (onboarding)".

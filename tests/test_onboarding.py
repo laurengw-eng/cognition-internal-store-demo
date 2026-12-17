@@ -26,6 +26,7 @@ from app.constants import (
 )
 from app.models import Employee, LedgerEntry, OfficeStock, OnboardingTodo, Order, OutboxMessage, PeopleTask, Variant, WebhookEvent
 from app.services.shipping import kit_ship_by
+from app.services.warehouse import StubWarehouseClient
 from tests.support import MEMBER, MANAGER, PEOPLE, H, onboard, onboarding_event
 
 SF_START = date(2027, 1, 11)
@@ -138,25 +139,37 @@ def test_the_webhook_needs_its_secret(client, app):
 # ---- ship-by ------------------------------------------------------------------------------
 
 
-def test_ship_by_works_back_from_the_start_date_with_processing_and_transit(app):
+def test_ship_by_works_back_from_the_start_date_in_business_days(app):
     settings = app.state.settings
-    start = date(2027, 1, 11)
-    # Everything in stock (lead time 0): processing 2 + transit 5 = 7 days.
-    assert kit_ship_by(start, [0, 0, 0], settings) == date(2027, 1, 4)
-    # The longest warehouse lead time sets the date: 21 days restock + 2 processing = 23 days.
-    assert kit_ship_by(start, [0, 21, 0], settings) == date(2026, 12, 19)
-    # A lead time that is known (3 days) replaces the transit default.
-    assert kit_ship_by(start, [3], settings) == date(2027, 1, 6)
+    start = date(2027, 1, 11)  # a Monday
+    us = ("US",)
+    # Everything in stock: processing 1 + transit 5 + buffer 1 = 7 business days. New Year's Day is skipped.
+    assert kit_ship_by(start, [0, 0, 0], settings, us) == date(2026, 12, 30)
+    # The longest restock lead (21 days) sets the window: 1 + 21 + 1 = 23 business days.
+    assert kit_ship_by(start, [0, 21, 0], settings, us) == date(2026, 12, 7)
+    # A 3-day restock is shorter than the 5-day transit, so transit sets the window (the longer of the two).
+    assert kit_ship_by(start, [3], settings, us) == date(2026, 12, 30)
+
+
+def test_ship_by_skips_public_holidays_of_the_origin_and_the_destination(app):
+    settings = app.state.settings
+    # Start Mon 4 Jan 2027, window 7. Back over New Year's Day (both), Christmas (both), and Mon 28 Dec 2026,
+    # which is the UK's observed Boxing Day. US only: 22 Dec. US and UK: one business day later, 21 Dec.
+    assert kit_ship_by(date(2027, 1, 4), [0], settings, ("US",)) == date(2026, 12, 22)
+    assert kit_ship_by(date(2027, 1, 4), [0], settings, ("US", "GB")) == date(2026, 12, 21)
+    # A start with no holiday in its window is the plain count back: Mon 1 Feb 2027 gives Thu 21 Jan.
+    assert kit_ship_by(date(2027, 2, 1), [0], settings, ("US", "GB")) == date(2027, 1, 21)
 
 
 def test_ship_by_uses_the_warehouse_lead_time_of_the_out_of_stock_hoodie(client, db):
-    # London has no office stock, so the kit ships. The black XL hoodie has a 21-day lead time (seed).
+    # London has no office stock, so the kit ships. The black XL hoodie has a 21-day restock lead from the warehouse API.
+    # Origin US and destination GB: 1 + 21 + 1 = 23 business days back from Mon 11 Jan 2027, skipping both countries' holidays.
     onboard(client, office="London", sizes={"t_shirt": "M", "hoodie": "XL"}, start_date="2027-01-11")
     (order,) = _kit_orders(db)
     assert order.fulfilment == FULFIL_SHIP
-    assert order.ship_by == date(2026, 12, 19)
+    assert order.ship_by == date(2026, 12, 4)
     (task,) = _tasks(db, TASK_OPEN)
-    assert task.title == "Ship kit by 2026-12-19"
+    assert task.title == "Ship kit by 2026-12-04"
 
 
 # ---- the two branches ---------------------------------------------------------------------
@@ -178,10 +191,10 @@ def test_ship_branch_creates_a_ship_task_and_no_ping(client, db):
     onboard(client, office="London")
     (order,) = _kit_orders(db)
     assert order.fulfilment == FULFIL_SHIP
-    assert order.ship_by == date(2027, 1, 4)
+    assert order.ship_by == date(2026, 12, 30)
     assert order.to_office is False
     (task,) = _tasks(db, TASK_OPEN)
-    assert task.title == "Ship kit by 2027-01-04"
+    assert task.title == "Ship kit by 2026-12-30"
     assert db.scalar(select(func.count(OutboxMessage.id)).where(OutboxMessage.kind == "kit_assembly")) == 0
 
 
@@ -225,7 +238,9 @@ def test_an_out_of_stock_item_blocks_approval(client, db):
     (order,) = _kit_orders(db)
     response = client.post(f"/api/admin/starter-kits/{order.id}/approve", headers=H(PEOPLE))
     assert response.status_code == 409
-    assert "CG-HOOD-BLK-XL" in response.json()["message"]
+    assert response.json()["message"] == (
+        "CG-HOOD-BLK-XL (Hoodie Black XL) is out of stock, so this kit cannot be approved yet."
+    )
     assert db.scalar(select(func.count(LedgerEntry.id))) == 0
 
 
@@ -294,9 +309,9 @@ def test_a_changed_start_date_moves_the_open_draft_and_its_task(client, db):
     onboard(client, event_id="ev-onboard-2", office="London", start_date="2027-02-01")
     (order,) = _kit_orders(db)
     assert order.date_needed == date(2027, 2, 1)
-    assert order.ship_by == date(2027, 1, 25)
+    assert order.ship_by == date(2027, 1, 21)
     (task,) = _tasks(db, TASK_OPEN)
-    assert task.title == "Ship kit by 2027-01-25"
+    assert task.title == "Ship kit by 2027-01-21"
     assert [t.status for t in _tasks(db, TASK_CANCELLED)] == [TASK_CANCELLED]
     todo = db.scalar(select(OnboardingTodo))
     assert todo.start_date == date(2027, 2, 1)
@@ -320,3 +335,70 @@ def test_cancelling_an_approved_on_site_kit_gives_its_office_stock_back(client, 
     assert response.status_code == 200, response.text
     assert db.scalar(select(OfficeStock.reserved).where(OfficeStock.sku == "CG-TEE-BLK-M")) == 0
     assert db.scalar(select(func.count(LedgerEntry.id)).where(LedgerEntry.kind == "reversal")) == 3
+
+
+# ---- owner's answers 2 and 3 (17 Dec 2026) ----------------------------------------------
+
+
+def test_the_restock_lead_time_is_asked_of_the_warehouse_api_not_read_from_the_store(client, db):
+    # The store holds a stale figure (99 days). The API says 0 for this SKU. The API's answer is the one used.
+    db.scalar(select(Variant).where(Variant.sku == "CG-HOOD-BLK-XL")).lead_time_days = 99
+    db.commit()
+    client.app.state.warehouse = StubWarehouseClient(lead_times={"CG-HOOD-BLK-XL": 0})
+    onboard(client, office="London", sizes={"t_shirt": "M", "hoodie": "XL"})
+    (order,) = _kit_orders(db)
+    # 0 days restock, so transit (5) sets the window: 1 + 5 + 1 = 7 business days back from Mon 11 Jan 2027.
+    assert order.ship_by == date(2026, 12, 30)
+
+
+def test_an_item_with_no_api_lead_time_cannot_be_approved_until_the_api_has_one(client, db):
+    # This SKU is in stock, so only the missing lead time can block the approval.
+    client.app.state.warehouse = StubWarehouseClient(unknown={"CG-HOOD-BLK-L"})
+    onboard(client, office="London", sizes={"t_shirt": "M", "hoodie": "L"})
+    (order,) = _kit_orders(db)
+    assert order.ship_by is None
+    (task,) = _tasks(db, TASK_OPEN)
+    assert task.title == "Ship kit: no restock lead time from the warehouse for CG-HOOD-BLK-L"
+
+    blocked = client.post(f"/api/admin/starter-kits/{order.id}/approve", headers=H(PEOPLE))
+    assert blocked.status_code == 409
+    assert blocked.json()["message"] == (
+        "No restock lead time from the warehouse for CG-HOOD-BLK-L, so this kit cannot be approved yet."
+    )
+    assert db.scalar(select(func.count(LedgerEntry.id))) == 0
+
+    # The API gets a figure. Approval now works out the ship-by from it, and updates the open task.
+    client.app.state.warehouse = StubWarehouseClient(lead_times={"CG-HOOD-BLK-L": 5})
+    approved = client.post(f"/api/admin/starter-kits/{order.id}/approve", headers=H(PEOPLE))
+    assert approved.status_code == 200, approved.text
+    db.expire_all()  # the test session still holds the task from before approval
+    assert order.ship_by == date(2026, 12, 30)
+    assert [t.title for t in _tasks(db)] == ["Ship kit by 2026-12-30"]
+
+
+def test_a_kit_is_paid_from_the_company_budget_and_attributed_to_the_people_team(client, db):
+    onboard(client)
+    (order,) = _kit_orders(db)
+    client.post(f"/api/admin/starter-kits/{order.id}/approve", headers=H(PEOPLE))
+    entries = db.scalars(select(LedgerEntry).where(LedgerEntry.order_id == order.id)).all()
+    assert {e.funding for e in entries} == {"company"}
+    assert {e.team for e in entries} == {"People"}
+
+    funding = client.get("/api/admin/spend/funding", params={"period": "month"}, headers=H(PEOPLE)).json()
+    assert funding["company_funded_cents"] == 6700
+    assert funding["team_funded_cents"] == 0
+    spend = client.get("/api/admin/spend", params={"period": "month"}, headers=H(PEOPLE)).json()
+    people = next(t for t in spend["teams"] if t["team"] == "People")
+    assert people["spend_cents"] >= 6700  # attributed to People, as the owner asked
+
+
+def test_a_standard_order_is_paid_from_its_team_budget(client, db):
+    from tests.support import MEMBER as _MEMBER, make_cart as _cart, order_body as _body
+
+    cart_id = _cart(client, _MEMBER, [("CG-TEE-BLK-M", 1)])
+    client.post("/api/orders", json=_body(cart_id), headers=H(_MEMBER))
+    entries = db.scalars(select(LedgerEntry)).all()
+    assert entries and {e.funding for e in entries} == {"team"}
+    funding = client.get("/api/admin/spend/funding", params={"period": "month"}, headers=H(PEOPLE)).json()
+    assert funding["company_funded_cents"] == 0
+    assert funding["team_funded_cents"] > 0

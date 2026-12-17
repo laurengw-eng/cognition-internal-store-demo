@@ -49,9 +49,11 @@ from app.errors import ApiError
 from app.models import Employee, Office, OnboardingTodo, Order, OrderLine, PeopleTask, Product, User, Variant
 from app.schemas import OnboardingEventIn
 from app.services import ledger, outbox
+from app.services.business_days import countries_for
 from app.services.orders import assign_ref
 from app.services.shipping import kit_ship_by
 from app.services.stock import in_stock_message, office_available, reserve, reserve_office
+from app.services.warehouse import WarehouseClient
 from app.services.webhooks import process_once
 
 ACTIVE_KIT_STATUSES = (ORDER_DRAFT_PENDING, ORDER_PLACED, ORDER_SHIPPED)
@@ -63,6 +65,19 @@ NOT_DRAFTED = "not_drafted"
 
 def find_office(session: Session, name: str) -> Office | None:
     return session.scalar(select(Office).where(func.lower(Office.name) == name.strip().lower()))
+
+
+def restock_lead_times(warehouse: WarehouseClient, lines: list[tuple[Variant, int]]) -> dict[str, int | None]:
+    """Restock lead time per SKU, asked of the warehouse API now. None means the API has no figure.
+
+    Owner's answer 2 (17 Dec 2026): the figure is pulled from the warehouse API, never kept as a manual figure.
+    """
+    return {variant.sku: warehouse.lead_time_days(variant.sku) for variant, _ in lines}
+
+
+def _countries(settings: Settings, office: Office) -> tuple[str, ...]:
+    """Holidays that count for a kit to this office: the origin's and the office's country."""
+    return countries_for(settings.origin_country, office.country or settings.origin_country)
 
 
 def kit_lines(session: Session, employee: Employee) -> list[tuple[Variant, int]]:
@@ -137,12 +152,17 @@ def _draft_kit(
     order: Order | None,
     now: datetime,
     settings: Settings,
+    warehouse: WarehouseClient,
 ) -> Order:
     """Create (or rebuild, when the start date or sizes changed) the draft kit and its one task."""
     start = todo.start_date
     lines = kit_lines(session, employee)
     on_site = all(office_available(session, office.id, variant.sku) >= qty for variant, qty in lines)
-    ship_by = None if on_site else kit_ship_by(start, [variant.lead_time_days for variant, _ in lines], settings)
+    figures = restock_lead_times(warehouse, lines)
+    unknown = sorted(sku for sku, days in figures.items() if days is None)
+    ship_by = None
+    if not on_site and not unknown:
+        ship_by = kit_ship_by(start, [days for days in figures.values() if days is not None], settings, _countries(settings, office))
 
     fields = {
         "status": ORDER_DRAFT_PENDING,
@@ -213,10 +233,15 @@ def _draft_kit(
             order_id=order.id,
         )
     else:
+        title = (
+            f"Ship kit by {ship_by.isoformat()}"
+            if ship_by is not None
+            else f"Ship kit: no restock lead time from the warehouse for {', '.join(unknown)}"
+        )
         session.add(
             PeopleTask(
                 kind=TASK_SHIP_KIT,
-                title=f"Ship kit by {ship_by.isoformat()}",
+                title=title,
                 status=TASK_OPEN,
                 office_id=office.id,
                 employee_id=employee.id,
@@ -253,7 +278,14 @@ def _check_event(session: Session, body: OnboardingEventIn) -> Office:
     return office
 
 
-def _apply_onboarding(session: Session, body: OnboardingEventIn, office: Office, now: datetime, settings: Settings) -> dict[str, Any]:
+def _apply_onboarding(
+    session: Session,
+    body: OnboardingEventIn,
+    office: Office,
+    now: datetime,
+    settings: Settings,
+    warehouse: WarehouseClient,
+) -> dict[str, Any]:
     today = now.date()
     employee = session.scalar(select(Employee).where(Employee.employee_id == body.employee_id))
     if employee is None:
@@ -304,14 +336,23 @@ def _apply_onboarding(session: Session, body: OnboardingEventIn, office: Office,
 
     active = _active_kit(session, employee)
     if active is None or active.status == ORDER_DRAFT_PENDING:
-        order = _draft_kit(session, employee=employee, todo=todo, office=office, order=active, now=now, settings=settings)
+        order = _draft_kit(
+            session, employee=employee, todo=todo, office=office, order=active, now=now, settings=settings, warehouse=warehouse
+        )
         kit = _kit_summary(order)
     else:
         kit = {**_kit_summary(active), "note": "already approved; not changed by this event"}
     return {"result": "onboarding_recorded", "employee_id": body.employee_id, "consent": True, "kit": kit}
 
 
-def handle_onboarding_event(session: Session, body: OnboardingEventIn, *, now: datetime | None, settings: Settings) -> dict[str, Any]:
+def handle_onboarding_event(
+    session: Session,
+    body: OnboardingEventIn,
+    *,
+    now: datetime | None,
+    settings: Settings,
+    warehouse: WarehouseClient,
+) -> dict[str, Any]:
     """Record one onboarding event once per event ID. Bad input is refused before anything is claimed."""
     now = now or utcnow()
     office = _check_event(session, body)
@@ -320,7 +361,7 @@ def handle_onboarding_event(session: Session, body: OnboardingEventIn, *, now: d
         event_id=body.event_id,
         event_type="onboarding",
         now=now,
-        apply=lambda: _apply_onboarding(session, body, office, now, settings),
+        apply=lambda: _apply_onboarding(session, body, office, now, settings, warehouse),
     )
 
 
@@ -332,21 +373,49 @@ def _require_kit(order: Order) -> None:
         raise ApiError(409, {"message": "This order is not a starter kit."})
 
 
-def approve_kit(session: Session, order: Order, *, approver: User, now: datetime) -> Order:
-    """The People team approves a draft kit: stock is reserved, the ledger is charged, nothing is shipped yet."""
+def approve_kit(
+    session: Session,
+    order: Order,
+    *,
+    approver: User,
+    now: datetime,
+    settings: Settings,
+    warehouse: WarehouseClient,
+) -> Order:
+    """The People team approves a draft kit: stock is reserved, the ledger is charged, nothing is shipped yet.
+
+    A ship kit's ship-by is worked out again at approval, from the warehouse API's lead times now. An item
+    that is out of stock, or that the API has no lead time for, blocks approval and says why (owner's answers 2 and 5).
+    """
     _require_kit(order)
     if order.status != ORDER_DRAFT_PENDING:
         raise ApiError(409, {"message": f"This kit is {order.status}. Only a draft can be approved."})
     employee = order.employee
+    office = employee.office
     for line in order.lines:
         if order.fulfilment == FULFIL_ON_SITE:
-            available = office_available(session, employee.office_id, line.variant.sku)
-            if available < line.quantity:
-                raise ApiError(409, {"message": f"{line.variant.sku}: {max(available, 0)} in stock at the office"})
-        else:
-            message = in_stock_message(line.variant, line.quantity)
-            if message:
-                raise ApiError(409, {"message": f"{line.variant.sku}: {message}"})
+            if office_available(session, employee.office_id, line.variant.sku) < line.quantity:
+                raise ApiError(409, {"message": f"{line.variant.sku} is out of stock at {office.name}, so this kit cannot be approved yet."})
+        elif in_stock_message(line.variant, line.quantity):
+            raise ApiError(
+                409,
+                {
+                    "message": f"{line.variant.sku} ({line.variant.product.name} {line.variant.colour or ''} {line.variant.size or ''}".replace("  ", " ")
+                    + ") is out of stock, so this kit cannot be approved yet."
+                },
+            )
+    if order.fulfilment != FULFIL_ON_SITE:
+        figures = restock_lead_times(warehouse, [(line.variant, line.quantity) for line in order.lines])
+        unknown = sorted(sku for sku, days in figures.items() if days is None)
+        if unknown:
+            raise ApiError(409, {"message": f"No restock lead time from the warehouse for {', '.join(unknown)}, so this kit cannot be approved yet."})
+        known = [days for days in figures.values() if days is not None]
+        ship_by = kit_ship_by(order.date_needed, known, settings, _countries(settings, office))
+        order.ship_by = ship_by
+        for task in _open_tasks(session, order_id=order.id):
+            if task.kind == TASK_SHIP_KIT:
+                task.title = f"Ship kit by {ship_by.isoformat()}"
+                task.due_date = ship_by
     for line in order.lines:
         if order.fulfilment == FULFIL_ON_SITE:
             reserve_office(session, employee.office_id, line.variant.sku, line.quantity)

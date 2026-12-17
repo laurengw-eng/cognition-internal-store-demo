@@ -15,6 +15,7 @@ from app.config import Settings, load_settings
 from app.db import init_db, make_engine, make_session_factory
 from app.errors import ApiError
 from app.routers import admin, cart, gifting, help, me, orders, people, products, webhooks
+from app.services.warehouse import STUB_LEAD_TIMES, StubWarehouseClient
 
 
 def create_app(database_url: str | None = None, settings: Settings | None = None) -> FastAPI:
@@ -36,6 +37,8 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
+    # STUB warehouse API. Replace with the vendor's client behind the WarehouseClient interface.
+    app.state.warehouse = StubWarehouseClient(lead_times=STUB_LEAD_TIMES)
 
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:

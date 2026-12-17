@@ -157,3 +157,16 @@ def test_the_people_team_headcount_covers_every_team(client, db):
     teams = {t["team"]: t for t in client.get("/api/admin/headcount", headers=H(PEOPLE)).json()}
     assert {"Recruiting", "Marketing", "Engineering", "Sales", "People"} <= set(teams)
     assert sum(t["headcount"] for t in teams.values()) == 12
+
+
+def test_a_later_sheet_that_leaves_someone_out_keeps_their_row_and_sizes(client, db):
+    # Owner's answer 6 (17 Dec 2026): sizes are kept. A row missing from a later sheet is never deleted.
+    _post_sheet(client, SHEET)
+    later = f"{HEADER}\nE-1001,John Doe,San Francisco,Marketing,Designer,L,L,true,2026-12-16\n".encode()
+    response = _post_sheet(client, later)
+    assert response.status_code == 200, response.text
+    assert response.json()["updated"] == 1
+    assert db.scalar(select(func.count(Employee.id))) == 12
+    left_out = db.scalar(select(Employee).where(Employee.employee_id == "E-1004"))
+    assert left_out is not None and left_out.name == "Jane Doe II"
+    assert db.scalar(select(Employee.t_shirt_size).where(Employee.employee_id == "E-1001")) == "L"

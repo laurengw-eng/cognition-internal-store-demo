@@ -2,7 +2,7 @@
 
 Placement checks, in this order (each failure is recorded as a rejected order):
   1. Office rule: only People team users may send to an office address.
-  2. Date needed: not sooner than processing plus transit allows.
+  2. Date needed: not sooner than processing, transit and buffer allow, in business days (owner's answer 1, 17 Dec 2026).
   3. Stock: no line may be more than is available ("N in stock").
 Then the order is placed, or flagged when a product total is above the threshold.
 """
@@ -31,6 +31,7 @@ from app.db import utcnow
 from app.errors import ApiError
 from app.models import Cart, CartLine, Office, Order, OrderLine, User, Variant
 from app.services import flags, ledger, outbox
+from app.services.business_days import countries_for
 from app.services.shipping import cancel_cutoff_for, earliest_date_needed, ship_by_for
 from app.services.stock import in_stock_message, release, release_office, reserve
 
@@ -163,6 +164,7 @@ def place_order(
         recipient_city=recipient["city"],
         recipient_location_type=recipient["location_type"],
         recipient_contact=recipient["contact"],
+        recipient_country=recipient.get("country"),
         date_needed=date_needed,
         purpose=purpose,
         headcount=headcount,
@@ -183,8 +185,9 @@ def place_order(
             purpose_question=OFFICE_PURPOSE_QUESTION,
         )
 
-    # 2. Date needed: the schedule must fit (to confirm, see DECISIONS.md).
-    earliest = earliest_date_needed(now.date(), settings)
+    # 2. Date needed: the schedule must fit, counted in business days over the origin's and destination's holidays.
+    countries = countries_for(settings.origin_country, recipient.get("country") or settings.origin_country)
+    earliest = earliest_date_needed(now.date(), settings, countries)
     if date_needed < earliest:
         _reject(session, order, reason=f"The date needed is too soon. The earliest is {earliest.isoformat()}.")
 
@@ -204,7 +207,7 @@ def place_order(
         reserve(variant, qty)
     order.total_cost_cents = sum(line.unit_cost_cents * line.quantity for line in order.lines)
     order.placed_at = now
-    order.ship_by = ship_by_for(date_needed, settings)
+    order.ship_by = ship_by_for(date_needed, settings, countries)
     order.cancel_cutoff = cancel_cutoff_for(order.ship_by)
 
     quantities: dict[str, int] = {}
@@ -218,7 +221,6 @@ def place_order(
             order,
             breaches=breaches,
             threshold=settings.flag_threshold,
-            placed_by_email=user.email,
             now=now,
         )
     else:

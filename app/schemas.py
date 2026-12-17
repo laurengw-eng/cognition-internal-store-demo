@@ -1,0 +1,86 @@
+"""Request bodies (Pydantic v2). Responses are plain JSON built in views.py and the services,
+because what a person may see depends on their role."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class CartLineIn(BaseModel):
+    sku: str = Field(min_length=1, max_length=60)
+    quantity: int = Field(ge=0, le=10000, description="0 removes the line")
+
+
+class CartIn(BaseModel):
+    """POST /cart creates a cart with these lines. PATCH /cart/{id} replaces all its lines."""
+
+    lines: list[CartLineIn] = Field(default_factory=list, max_length=200)
+
+
+class SenderIn(BaseModel):
+    """Pre-filled from the profile. Any field sent here overrides the profile for this order."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    email: str | None = Field(default=None, max_length=200)
+    team: str | None = Field(default=None, max_length=60)
+    office: str | None = Field(default=None, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _email_has_at(cls, value: str | None) -> str | None:
+        if value is not None and "@" not in value:
+            raise ValueError("email must contain @")
+        return value
+
+
+class RecipientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    address: str = Field(min_length=3, max_length=300)
+    city: str = Field(min_length=1, max_length=100)
+    location_type: Literal["office", "home", "event", "other"]
+    contact: str = Field(min_length=3, max_length=200, description="phone or email")
+
+
+class OrderIn(BaseModel):
+    cart_id: int
+    sender: SenderIn | None = None
+    recipient: RecipientIn
+    date_needed: date = Field(description="The orderer never picks a ship date.")
+    purpose: str | None = Field(default=None, max_length=300)
+    headcount: int | None = Field(default=None, ge=1, le=100000)
+
+
+class FlagDecisionIn(BaseModel):
+    decision: Literal["approve", "decline"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class TrackingEventIn(BaseModel):
+    type: Literal["tracking"]
+    order_ref: str = Field(min_length=1, max_length=20)
+    tracking_number: str = Field(min_length=1, max_length=100)
+    carrier: str = Field(min_length=1, max_length=60)
+
+
+class StockEventIn(BaseModel):
+    type: Literal["stock"]
+    sku: str = Field(min_length=1, max_length=60)
+    on_hand: int = Field(ge=0)
+    lead_time_days: int | None = Field(default=None, ge=0)
+
+
+WarehouseEventIn = Annotated[TrackingEventIn | StockEventIn, Field(discriminator="type")]
+
+
+class HelpMessageIn(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class GiftingRequestIn(BaseModel):
+    bundle: Literal["bundle-one", "bundle-two", "bundle-three"] | None = None
+    details: str = Field(min_length=1, max_length=2000)
+    contact: str = Field(min_length=3, max_length=200)
+    needed_by: date | None = None

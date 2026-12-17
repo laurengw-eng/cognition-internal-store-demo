@@ -1,0 +1,51 @@
+"""Settings, read from environment variables and from a .env file if one exists.
+
+Nothing secret has a default. WAREHOUSE_WEBHOOK_SECRET is empty unless you set it,
+and the warehouse webhook refuses every call while it is empty. See .env.example.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+load_dotenv()  # reads ./.env if present; real environment variables win
+
+
+def _int(name: str, default: int) -> int:
+    return int(os.environ.get(name, str(default)))
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = "sqlite:///./merch.db"
+    warehouse_webhook_secret: str = ""  # no default on purpose
+    # Brief: default 100 of one item. Flagged when a product's total is ABOVE this. DECISIONS.md.
+    flag_threshold: int = 100
+    # Low stock: fewer than this many available. Not in the source docs; DECISIONS.md, to confirm.
+    low_stock_threshold: int = 20
+    # Headcount older than this is flagged as stale. To confirm.
+    stale_headcount_days: int = 30
+    # First-principles.md section 11: free cancellation for five minutes.
+    free_cancel_minutes: int = 5
+    # Shipping schedule: ship_by = date needed - (processing + transit). To confirm.
+    processing_days: int = 2
+    transit_days: int = 5
+    # First-principles.md section 9: insight when stock is under about 40 days of demand.
+    reorder_cover_days: int = 40
+    demand_window_days: int = 30
+
+
+def load_settings() -> Settings:
+    return Settings(
+        database_url=os.environ.get("DATABASE_URL", "sqlite:///./merch.db"),
+        warehouse_webhook_secret=os.environ.get("WAREHOUSE_WEBHOOK_SECRET", ""),
+        flag_threshold=_int("FLAG_THRESHOLD", 100),
+        low_stock_threshold=_int("LOW_STOCK_THRESHOLD", 20),
+        stale_headcount_days=_int("STALE_HEADCOUNT_DAYS", 30),
+        free_cancel_minutes=_int("FREE_CANCEL_MINUTES", 5),
+        processing_days=_int("PROCESSING_DAYS", 2),
+        transit_days=_int("TRANSIT_DAYS", 5),
+    )

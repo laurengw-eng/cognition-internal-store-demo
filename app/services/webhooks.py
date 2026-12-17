@@ -8,6 +8,9 @@ tracking email, no stock change, no second outbox row.
 If the event fails (for example an unknown order, or an order that cannot take tracking), the
 transaction is rolled back, the ID is not recorded, and a retry is processed normally.
 
+The onboarding webhook uses the same claim (services/onboarding.py). Event IDs must therefore be unique
+across all webhooks: the table has one unique event_id column.
+
 Events without an event_id keep the older protection: a tracking event for a tracking number
 already on the order sends nothing new (services/tracking.py). Stock events without an ID are
 applied again on each call, which is harmless because they set a count rather than add to it.
@@ -15,6 +18,7 @@ applied again on each call, which is harmless because they set a count rather th
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -61,22 +65,33 @@ def _apply(session: Session, body: WarehouseEventBody, now: datetime) -> dict[st
     return {"result": "stock_recorded", "sku": variant.sku, "on_hand": variant.on_hand}
 
 
-def handle_warehouse_event(session: Session, body: WarehouseEventBody, *, now: datetime) -> dict[str, Any]:
-    """Apply one warehouse event once. Returns the response body; raises ApiError when the event fails."""
+def process_once(
+    session: Session,
+    *,
+    event_id: str | None,
+    event_type: str,
+    now: datetime,
+    apply: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """Run `apply` once per event ID. Shared by every webhook (warehouse, onboarding).
+
+    `apply` writes its effects without committing. The claim row and those effects commit together,
+    or, if `apply` raises, both roll back so the sender can retry.
+    """
     claim: WebhookEvent | None = None
-    if body.event_id:
-        if session.scalar(select(WebhookEvent.id).where(WebhookEvent.event_id == body.event_id)) is not None:
-            return _already_processed(body.event_id)
-        claim = WebhookEvent(event_id=body.event_id, event_type=body.type, result="", received_at=now)
+    if event_id:
+        if session.scalar(select(WebhookEvent.id).where(WebhookEvent.event_id == event_id)) is not None:
+            return _already_processed(event_id)
+        claim = WebhookEvent(event_id=event_id, event_type=event_type, result="", received_at=now)
         session.add(claim)
         try:
             session.flush()  # the unique event_id catches a concurrent repeat of the same event
         except IntegrityError:
             session.rollback()
-            return _already_processed(body.event_id)
+            return _already_processed(event_id)
 
     try:
-        response = _apply(session, body, now)
+        response = apply()
     except Exception:
         session.rollback()  # nothing of a failed event is kept, including its claim
         raise
@@ -85,3 +100,14 @@ def handle_warehouse_event(session: Session, body: WarehouseEventBody, *, now: d
         claim.result = response["result"]
     session.commit()
     return response
+
+
+def handle_warehouse_event(session: Session, body: WarehouseEventBody, *, now: datetime) -> dict[str, Any]:
+    """Apply one warehouse event once. Returns the response body; raises ApiError when the event fails."""
+    return process_once(
+        session,
+        event_id=body.event_id,
+        event_type=body.type,
+        now=now,
+        apply=lambda: _apply(session, body, now),
+    )

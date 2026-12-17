@@ -7,6 +7,7 @@ from datetime import timedelta
 from app.db import utcnow
 
 TEST_SECRET = "test-only-secret"
+ONBOARDING_SECRET = "test-only-onboarding-secret"
 
 
 def H(email: str) -> dict[str, str]:
@@ -57,3 +58,28 @@ def order_body(cart_id: int, recipient: dict | None = None, **extra) -> dict:
     }
     body.update(extra)
     return body
+
+
+def onboarding_event(**overrides) -> dict:
+    """A consented onboarding event for a San Francisco starter. Override any field."""
+    body = {
+        "event_id": "ev-onboard-1",
+        "employee_id": "E-9001",
+        "name": "Test Starter",
+        "email": "starter@example.com",
+        "office": "San Francisco",
+        "start_date": "2027-01-11",
+        "sizes": {"t_shirt": "M", "hoodie": "L"},
+        "consent": True,
+    }
+    body.update(overrides)
+    return body
+
+
+def onboard(client, **overrides):
+    """POST an onboarding event with the shared secret."""
+    return client.post(
+        "/api/webhooks/onboarding",
+        json=onboarding_event(**overrides),
+        headers={"X-Onboarding-Secret": ONBOARDING_SECRET},
+    )

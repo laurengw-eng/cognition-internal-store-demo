@@ -1,8 +1,8 @@
 # Cognition internal merch store: demo backend
 
-The Python backend for an internal merch store built for Cognition. Staff order merch for events, recruiting and marketing. The People team approves large orders and handles office batches. The goal of the website is self-sufficiency, with less friction and fewer mistakes.
+The Python backend for an internal merch store built for Cognition. Staff order merch for events, recruiting and marketing. The People team approves large orders and handles office batches.
 
-This is a demo, built and iterated on for my portfolio. It shows the thinking behind the merch store: stock limits, the office rule, flags for large orders, the cancel window, tracking, and the People team's view. Stubs stand in for everything that touches another system.
+This is a demo, built for a portfolio and for interview discussion. It shows the thinking behind the merch store: stock limits, the office rule, flags for large orders, the cancel window, tracking, the People team's view, and onboarding (starter kits and the sizes sheet). Stubs stand in for everything that touches another system.
 
 - Rules and their sources: [DECISIONS.md](DECISIONS.md)
 - Source of the rules: `docs/first-principles.md` in the people-ops case study (sections 6 to 11)
@@ -26,11 +26,13 @@ python seed.py            # creates merch.db with the catalogue and sample data
 uvicorn app.main:app --reload
 ```
 
+A database made before the onboarding change needs `python seed.py --reset`. New tables are created on startup, but changed columns are not altered.
+
 Open `http://127.0.0.1:8000/docs` for the interactive API. Use `python seed.py --reset` to start over.
 
 ### Demo sign-in
 
-Every API call except `/healthz` and the warehouse webhook takes the header `X-User-Email`. The seeded users are:
+Every API call except `/healthz` and the two webhooks takes the header `X-User-Email`. The seeded users are:
 
 | Email | Role | Team |
 |---|---|---|
@@ -62,7 +64,7 @@ curl -s -X POST -H "X-User-Email: member@example.com" -H "Content-Type: applicat
 pytest
 ```
 
-Each test uses its own in-memory database. 84 tests in all. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency and the budget ledger with refund on cancel.
+Each test uses its own in-memory database. 126 tests in all: the 84 from before, plus the onboarding changes. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency, the budget ledger with refund on cancel, the onboarding webhook, starter kits (both branches, approval, check-off), the sizes import, and each role's view.
 
 | Test file | What it checks |
 |---|---|
@@ -72,10 +74,12 @@ Each test uses its own in-memory database. 84 tests in all. The suite covers the
 | `test_flags.py` | Flag threshold, People team approve and decline, flag and cancel |
 | `test_cancel_window.py` | Five-minute free cancel, cut-off, role and shipped checks |
 | `test_tracking_outbox.py` | Tracking emails once per tracking number; repeats send nothing |
-| `test_batch.py` | Sizes import, office batch totals, stale headcount |
+| `test_batch.py` | Office batch from the employees table: consented sizes, totals, stale headcount, sheet import rules. Rewritten 17 Dec 2026 |
 | `test_kpi_sort.py` | KPIs and spend by role; stock board order |
 | `test_webhook_idempotency.py` | Added 17 Dec 2026. Repeated event IDs change nothing; failed events can be retried |
 | `test_ledger.py` | Added 17 Dec 2026. Charges per line, refund on cancel, repeated cancel, month and year spend |
+| `test_onboarding.py` | Added 17 Dec 2026. Onboarding webhook (idempotent, consent off and on), ship-by, on-site and ship branches, approval, decline, check-off, consent withdrawal, start-date change |
+| `test_sizes_and_roles.py` | Added 17 Dec 2026. Sizes sheet import rules, and what each role can see (member, manager, People team) |
 
 ## Endpoints
 
@@ -101,11 +105,76 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `GET /admin/stock` | manager, People team | Stock board: out of stock, then low, then in stock, with an insight per SKU. |
 | `GET /admin/flags?status=` | People team (all); manager (own team, read-only) | Flagged orders with their context. |
 | `POST /admin/flags/{id}/decide` | People team | `{"decision": "approve" \| "decline", "note": "..."}`. Recorded; no Slack message. |
-| `GET /admin/batch?office=San Francisco` | People team | Office batch: counts by item and size, totals, headcount date, stale flag. |
+| `GET /admin/batch?office=San Francisco` | People team | Office batch from `employees`: counts by item and size (consented only), totals, headcount date, stale flag. Changed 17 Dec 2026; see "Office batch" below. |
+| `GET /me/sizes` | any | The signed-in person's own sizes. Nobody else's row can be requested. |
+| `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `start_date`, `sizes`, `consent`). Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |
+| `POST /admin/sizes/import` | People team | The sizes sheet as CSV text in the body. Upserts `employees`. STUB: see "Sizes sheet". |
+| `GET /admin/employees` | People team | Every employee row, with names and sizes. |
+| `GET /admin/headcount` | manager (own team), People team (all teams) | Headcount and counts by size per team. No names, emails or ids. |
+| `GET /admin/onboarding?status=` | People team | Onboarding to-dos, with open tasks and the starter kit. |
+| `POST /admin/onboarding/{id}/check-off` | People team | Mark a to-do `appropriately_onboarded` when it has no open kit task and no draft kit. |
+| `GET /admin/tasks?status=` | People team | People team tasks: assemble on site, or ship by a date. |
+| `POST /admin/tasks/{id}/check-off` | People team | Close a task. A kit task also marks its to-do `appropriately_onboarded`. Refused until its kit is approved. |
+| `POST /admin/starter-kits/{id}/approve` | People team | Approve a draft kit: reserve stock, write the ledger charges. |
+| `POST /admin/starter-kits/{id}/decline` | People team | Decline a draft kit and cancel its open tasks. Body `{"note": "..."}`. |
 | `POST /webhooks/warehouse` | warehouse (secret) | Tracking (`type: tracking`) or stock (`type: stock`). Header `X-Warehouse-Secret`. An optional `event_id` makes a repeat return 200 `already_processed` with no further effect. |
 | `GET /healthz` | anyone | Liveness. Not under `/api`. |
 
 Rejections are 422 with a JSON body. Permission failures are 401 (no or unknown user) or 403 (wrong role). Cancel-window and status conflicts are 409.
+
+### Office batch (changed 17 Dec 2026)
+
+`GET /admin/batch` keeps its response keys, with these changes: `source` is the latest sizes-sheet import (`import_id`, `sha256`, `source_name`, `imported_at`), or `null`; a new `headcount` object gives `employees` and `consented`; `headcount_age_days` is `null` when there are no employees; the no-data message now reads "No employees are recorded for this office yet." Items are T-shirt and Hoodie. Sizes count only for consented employees. The headcount date is the latest `updated_on` for the office, and a date older than 30 days is flagged with the message from first-principles.md section 8.
+
+## Onboarding
+
+**Flow.** The HR system posts an onboarding event to `POST /api/webhooks/onboarding`. Every event stores the employee and an onboarding to-do. Consent decides the rest:
+
+1. **Consent off.** The employee and the to-do are stored. No sizes are stored and no kit is drafted. The to-do is checked off directly (`POST /api/admin/onboarding/{id}/check-off`).
+2. **Consent on.** The sizes are stored in `employees`, and a starter kit is drafted: one T-shirt and one Hoodie in their sizes, and one Drink bottle. The draft is `draft_pending_approval`. It is not charged and nothing ships until the People team approves it.
+3. **Branch, decided at drafting.** If the office holds the whole kit (`office_stock`), the kit is assembled on site. The People team gets the task "Assemble onboarding kit on site, office X, by <start date>" and a ping. Otherwise the People team gets "Ship kit by <date>". The ship-by date is the start date minus processing (2 days) and the longest lead time among the kit's SKUs, with 5 days' transit for a SKU with no lead time.
+4. **Approve.** `POST /api/admin/starter-kits/{id}/approve` reserves stock and writes the ledger charges.
+5. **Check off.** `POST /api/admin/tasks/{id}/check-off` closes the task and marks the to-do `appropriately_onboarded`.
+
+Every rule and its open questions are in [DECISIONS.md](DECISIONS.md), under "Added 17 Dec 2026 (onboarding)".
+
+## Sizes sheet (STUB)
+
+`data/sizes_sheet.csv` is a sample: 12 invented people, six in San Francisco (dated July 2026, so the batch shows the stale prompt) and six in London (December 2026). The header is `employee_id, name, office, team, role, t_shirt_size, hoodie_size, consent, updated_on`.
+
+**STUB.** The real sheet is an Excel workbook. A real workbook would be connected by an Apps Script or Power Query export that posts its CSV to `POST /api/admin/sizes/import`, the same endpoint this sample uses. The import checks every row first, and one bad row imports nothing. A newer record in the database is never overwritten by an older sheet row.
+
+Import the sample by hand:
+
+```bash
+curl -s -X POST -H "X-User-Email: people@example.com" -H "Content-Type: text/csv" \
+  --data-binary @data/sizes_sheet.csv http://127.0.0.1:8000/api/admin/sizes/import
+```
+
+## Roles for sizes and onboarding
+
+| Role | Sees | Cannot see |
+|---|---|---|
+| People team | every employee row (names and sizes), the batch, the onboarding list, kit decisions, check-offs, the sheet import | nothing withheld |
+| Manager | headcount and counts by size for their own team | names, emails, ids, other teams, the batch |
+| Member | their own sizes (`GET /api/me/sizes`) | anyone else's row, any list |
+
+A member's row is found by their email. The sheet has no email column, so a sheet row is linked to a member only once an onboarding event has supplied the email. The seed links `E-1001` to `member@example.com` as a demo.
+
+## Connection to the design
+
+The design (`d_f72bf8c2fe6aea96b4c0`, screen 12, "People team admin") has a panel for the office batch, with a "Headcount was last confirmed 14 July 2026" banner and an "Open headcount sheet" button. The onboarding events map to it like this: a sizes-sheet row or an onboarding event updates the `employees` table, which fills the batch's counts and moves its headcount date forward. The batch's stale banner reads the same date. The sheet import is what "Open headcount sheet" leads to. Screen 12 has no onboarding panel: the to-do list, the kit approval queue and the tasks are new, and they need a place on that screen or a screen of their own. **TO CONFIRM** with the owner.
+
+## Code layout
+
+Added 17 Dec 2026:
+
+```
+app/routers/people.py     People team: employees, headcount, sheet import, onboarding, kits, tasks
+app/services/onboarding.py  onboarding events, starter kit drafts, approval, decline, check-offs
+app/services/sizes_sheet.py sizes sheet import (STUB source: CSV)
+data/sizes_sheet.csv      sample sizes sheet (replaces data/sample_sizes.csv)
+```
 
 ## Screen to endpoint map
 
@@ -154,18 +223,19 @@ app/
     tracking.py       tracking numbers, tracking emails, warehouse stock updates
     shipping.py       ship-by and cancel cut-off from the date needed
     kpis.py           KPIs, spend, stock board and insights
-    batch.py          sizes CSV import and the office batch
+    batch.py          office batch and team headcount, from employees
     warehouse.py      warehouse interface, stub client, demand sync
     help.py           help chat FAQ and escalation (stub)
     gifting.py        bundles and custom requests
-seed.py               sample data: the six items, offices, users, sizes, orders
-data/sample_sizes.csv invented sample sizes (opaque person refs)
+seed.py               sample data: the six items, offices, users, sizes sheet, office stock, orders
 tests/                pytest suite
 ```
 
 ## What is stubbed
 
 Each stub is marked in its code with `STUB`. None of them calls another system.
+
+Added 17 Dec 2026: the sizes sheet (CSV sample, not Excel), office stock (sample quantities), the onboarding sender (the secret header is a stub, and no HR connection exists), and the demo link from a member to their sheet row.
 
 - **Sign-in.** The `X-User-Email` header, looked up in the users table. Not for production.
 - **Outgoing messages.** Email, SMS, the People team queue and warehouse pushes are written to the `outbox` table and logged. Nothing is delivered.
@@ -186,4 +256,4 @@ Caps and thresholds beyond the flag, the help chat acting on the page, the Peopl
 
 ## Open questions
 
-Every rule with a "to confirm" marker is listed in [DECISIONS.md](DECISIONS.md). The biggest are the flag rule details, the managers' access level, the office detection method, and the sizes data's retention period.
+Every rule with a "to confirm" marker is listed in [DECISIONS.md](DECISIONS.md). The biggest are the flag rule details, the managers' access level, the office detection method, and the sizes data's retention period. Added 17 Dec 2026: the starter kit's contents, the processing and transit days, who approves a kit when the People team is out, what a start-date change does to an approved kit, and whether managers see names.

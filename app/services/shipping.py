@@ -24,3 +24,15 @@ def ship_by_for(date_needed: date, settings: Settings) -> date:
 def cancel_cutoff_for(ship_by: date) -> datetime:
     """Cancellable up to the start of the day before shipping is scheduled. To confirm."""
     return datetime.combine(ship_by - timedelta(days=1), time.min)
+
+
+def kit_ship_by(start_date: date, lead_times_days: list[int], settings: Settings) -> date:
+    """Latest ship date for a starter kit: start date minus (processing + the longest lead time).
+
+    Each SKU's lead time is the warehouse's estimate. A SKU with no lead time (0) uses the
+    transit default, so an in-stock item still needs its transit days. The kit ships as one
+    parcel, so the longest of its lead times sets the date. DECISIONS.md, onboarding: TO CONFIRM.
+    """
+    per_sku = [days if days > 0 else settings.transit_days for days in lead_times_days]
+    longest = max(per_sku) if per_sku else settings.transit_days
+    return start_date - timedelta(days=settings.processing_days + longest)

@@ -1,4 +1,4 @@
-"""Seed the demo database: the six Cognition items, offices, demo users, sample sizes and sample orders.
+"""Seed the demo database: the six Cognition items, offices, demo users, the sizes sheet and sample orders.
 
 Usage (from this folder):
     python seed.py            # seed an empty database
@@ -28,16 +28,26 @@ from app.constants import (
 )
 from app.db import init_db, make_engine, make_session_factory, reset_db, utcnow
 from app.errors import ApiError
-from app.models import Office, Product, SiteVisit, User, Variant
-from app.services.batch import import_sizes_csv
+from app.models import Employee, Office, OfficeStock, Product, SiteVisit, User, Variant
+from app.services.sizes_sheet import import_sizes_sheet
 from app.services.orders import create_cart, normalise_address, place_order, sender_defaults
 from app.services.tracking import apply_tracking
 from app.services.warehouse import StubWarehouseClient, refresh_lead_times
 
-SAMPLE_SIZES_PATH = Path(__file__).parent / "data" / "sample_sizes.csv"
+SIZES_SHEET_PATH = Path(__file__).parent / "data" / "sizes_sheet.csv"
 
-# STUB: placeholder office. Not a real address.
-OFFICES = [{"name": "San Francisco", "address": "100 Placeholder Office Way, San Francisco, CA 94105"}]
+# STUB: placeholder offices. Not real addresses.
+OFFICES = [
+    {"name": "San Francisco", "address": "100 Placeholder Office Way, San Francisco, CA 94105"},
+    {"name": "London", "address": "100 Placeholder Office Way, London EC2A 1AA"},
+]
+
+# Sample stock held at the San Francisco office, for on-site kit assembly (DECISIONS.md, onboarding). STUB.
+OFFICE_STOCK = {
+    "San Francisco": [(f"CG-TEE-BLK-{size}", 5) for size in APPAREL_SIZES]
+    + [(f"CG-HOOD-BLK-{size}", 5) for size in APPAREL_SIZES]
+    + [("CG-BTL-STL", 10)],
+}
 
 # Demo users. Sign in by sending their email in the X-User-Email header.
 USERS = [
@@ -131,6 +141,14 @@ PRODUCTS: list[dict] = [
 ]
 
 
+def seed_office_stock(session: Session, today: date) -> None:
+    offices = {o.name: o for o in session.scalars(select(Office))}
+    for office_name, lines in OFFICE_STOCK.items():
+        for sku, on_hand in lines:
+            session.add(OfficeStock(office_id=offices[office_name].id, sku=sku, on_hand=on_hand, reserved=0, updated_on=today))
+    session.commit()
+
+
 def seed_catalogue(session: Session) -> None:
     """Offices, users, products and their variants, and lead times from the warehouse stub."""
     for office in OFFICES:
@@ -173,17 +191,18 @@ def seed_catalogue(session: Session) -> None:
         session.add(product)
     session.commit()
     refresh_lead_times(session, StubWarehouseClient(lead_times=SAMPLE_LEAD_TIMES))
+    seed_office_stock(session, utcnow().date())
 
 
-def seed_sample_sizes(session: Session, now: datetime, path: Path = SAMPLE_SIZES_PATH) -> None:
-    # Headcount confirmed in July, so the batch shows the stale-date prompt (first-principles.md section 8).
-    import_sizes_csv(
-        session,
-        text=path.read_text(encoding="utf-8"),
-        source_name=path.name,
-        headcount_confirmed_on=date(2026, 7, 14),
-        now=now,
-    )
+def seed_sizes_sheet(session: Session, now: datetime, path: Path = SIZES_SHEET_PATH) -> None:
+    """Import the sample sizes sheet. The San Francisco rows are dated July, so the batch shows the stale prompt."""
+    import_sizes_sheet(session, raw=path.read_bytes(), source_name=path.name, now=now)
+    # Demo link: the member signs in as member@example.com, so their sample row carries that email.
+    # The sheet has no email column (see services/sizes_sheet.py). STUB.
+    row = session.scalar(select(Employee).where(Employee.employee_id == "E-1001"))
+    if row is not None:
+        row.email = "member@example.com"
+        session.commit()
 
 
 def _user(session: Session, email: str) -> User:
@@ -308,7 +327,7 @@ def seed_sample_visits(session: Session, now: datetime) -> None:
 def seed_all(session: Session, settings: Settings, now: datetime | None = None) -> None:
     now = now or utcnow()
     seed_catalogue(session)
-    seed_sample_sizes(session, now)
+    seed_sizes_sheet(session, now)
     seed_sample_orders(session, settings, now)
     seed_sample_visits(session, now)
 

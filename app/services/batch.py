@@ -1,96 +1,55 @@
-"""Office batch: pre-filled counts by item and size, from an imported sizes sheet.
+"""Office batch and team headcount, both read from the employees table.
 
-first-principles.md section 8. The sizes are imported from a CSV export of the sheet
-(the sheet itself stays with the People team; this build takes its export as a file).
-Each import is recorded with its SHA-256, so every batch says which version it used.
-
-CSV columns: person_ref, office, item, size
-  person_ref  an opaque id from the HR export. Never a name.
-  office      an office name, e.g. "San Francisco"
-  item        an apparel product name, e.g. "Hoodie"
-  size        XS, S, M, L, XL or XXL
-The headcount date is given on import (--confirmed-on), not per row.
+first-principles.md section 8: the office batch pre-fills each item's count by size from the sizes
+sheet and the onboarding webhook, and shows when its headcount was last confirmed. Sizes count only
+for employees who consented (DECISIONS.md, onboarding). The headcount view gives managers counts by
+size for their own team, with no names.
 """
 
 from __future__ import annotations
 
-import csv
-import hashlib
-import io
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.constants import APPAREL_SIZES
+from app.constants import APPAREL_SIZES, SIZED_ITEMS
 from app.errors import ApiError
-from app.models import Office, Product, SizeImport, SizeRow
-
-REQUIRED_COLUMNS = {"person_ref", "office", "item", "size"}
+from app.models import Employee, Office, SizeImport
 
 
-def import_sizes_csv(
-    session: Session,
-    *,
-    text: str,
-    source_name: str,
-    headcount_confirmed_on: date,
-    now: datetime,
-) -> tuple[SizeImport, bool]:
-    """Import a sizes CSV. All rows must be valid, or nothing is imported.
+def _empty_counts() -> dict[str, dict[str, int]]:
+    return {item: {size: 0 for size in APPAREL_SIZES} for item, _ in SIZED_ITEMS}
 
-    Returns (import, created). Importing the same file twice returns the first import.
-    """
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    existing = session.scalar(select(SizeImport).where(SizeImport.sha256 == digest))
-    if existing is not None:
-        return existing, False
 
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames or not REQUIRED_COLUMNS <= {name.strip() for name in reader.fieldnames}:
-        raise ValueError(f"CSV needs the columns: {', '.join(sorted(REQUIRED_COLUMNS))}")
+def _count_sizes(employees: list[Employee]) -> dict[str, dict[str, int]]:
+    """Counts by item and size. Only consented employees with a size are counted."""
+    counts = _empty_counts()
+    for employee in employees:
+        if not employee.consent:
+            continue
+        for item, field_name in SIZED_ITEMS:
+            size = getattr(employee, field_name)
+            if size in APPAREL_SIZES:
+                counts[item][size] += 1
+    return counts
 
-    offices = {o.name.lower(): o for o in session.scalars(select(Office))}
-    products = {p.name.lower(): p for p in session.scalars(select(Product).where(Product.size_kind == "apparel"))}
-    errors: list[str] = []
-    seen: set[tuple[str, str]] = set()
-    rows: list[SizeRow] = []
-    for line_no, record in enumerate(reader, start=2):
-        record = {k.strip(): (v or "").strip() for k, v in record.items() if k}
-        person_ref = record.get("person_ref", "")
-        office = offices.get(record.get("office", "").lower())
-        product = products.get(record.get("item", "").lower())
-        size = record.get("size", "").upper()
-        if not person_ref:
-            errors.append(f"line {line_no}: person_ref is empty")
-        if office is None:
-            errors.append(f"line {line_no}: unknown office {record.get('office')!r}")
-        if product is None:
-            errors.append(f"line {line_no}: {record.get('item')!r} is not an apparel item")
-        if size not in APPAREL_SIZES:
-            errors.append(f"line {line_no}: size {record.get('size')!r} is not one of {', '.join(APPAREL_SIZES)}")
-        if person_ref and product is not None:
-            key = (person_ref, product.name)
-            if key in seen:
-                errors.append(f"line {line_no}: {person_ref} already has a {product.name} row")
-            seen.add(key)
-        if office and product and size in APPAREL_SIZES and person_ref:
-            rows.append(SizeRow(office_id=office.id, person_ref=person_ref, item=product.name, size=size))
-    if errors:
-        raise ValueError("; ".join(errors[:20]) + (" (more not shown)" if len(errors) > 20 else ""))
 
-    size_import = SizeImport(
-        source_name=source_name,
-        sha256=digest,
-        row_count=len(rows),
-        headcount_confirmed_on=headcount_confirmed_on,
-        imported_at=now,
-        rows=rows,
-    )
-    session.add(size_import)
-    session.commit()
-    return size_import, True
+def _items(counts: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
+    return [{"item": item, "counts": counts[item], "total": sum(counts[item].values())} for item, _ in SIZED_ITEMS]
+
+
+def _source(session: Session) -> dict[str, Any] | None:
+    latest = session.scalar(select(SizeImport).order_by(SizeImport.imported_at.desc(), SizeImport.id.desc()).limit(1))
+    if latest is None:
+        return None
+    return {
+        "import_id": latest.id,
+        "sha256": latest.sha256,
+        "source_name": latest.source_name,
+        "imported_at": latest.imported_at.isoformat(),
+    }
 
 
 def build_office_batch(session: Session, *, office_name: str, now: datetime, stale_days: int) -> dict[str, Any]:
@@ -99,59 +58,67 @@ def build_office_batch(session: Session, *, office_name: str, now: datetime, sta
     if office is None:
         raise ApiError(404, {"message": f"Unknown office: {office_name}"})
 
-    latest = session.scalar(
-        select(SizeImport)
-        .where(SizeImport.id.in_(select(SizeRow.import_id).where(SizeRow.office_id == office.id)))
-        .order_by(SizeImport.imported_at.desc(), SizeImport.id.desc())
-        .limit(1)
-    )
-    if latest is None:
+    employees = list(session.scalars(select(Employee).where(Employee.office_id == office.id)))
+    base: dict[str, Any] = {
+        "office": office.name,
+        "source": _source(session),
+        "headcount": {"employees": len(employees), "consented": sum(1 for e in employees if e.consent)},
+    }
+    if not employees:
         return {
-            "office": office.name,
-            "source": None,
+            **base,
             "headcount_confirmed_on": None,
+            "headcount_age_days": None,
             "stale": False,
             "stale_message": None,
             "items": [],
             "totals": {"counts": {size: 0 for size in APPAREL_SIZES}, "total": 0},
-            "message": "No sizes have been imported for this office yet.",
+            "message": "No employees are recorded for this office yet.",
         }
 
-    rows = session.scalars(
-        select(SizeRow).where(SizeRow.import_id == latest.id, SizeRow.office_id == office.id)
-    ).all()
-    per_item: dict[str, dict[str, int]] = {}
-    for row in rows:
-        counts = per_item.setdefault(row.item, {size: 0 for size in APPAREL_SIZES})
-        counts[row.size] += 1
-
-    items = []
-    for name in sorted(per_item):
-        counts = per_item[name]
-        items.append({"item": name, "counts": counts, "total": sum(counts.values())})
-
-    totals = {size: sum(item["counts"][size] for item in items) for size in APPAREL_SIZES}
-    age_days = (now.date() - latest.headcount_confirmed_on).days
+    confirmed_on = max(e.updated_on for e in employees)
+    age_days = (now.date() - confirmed_on).days
     stale = age_days > stale_days
     stale_message = None
     if stale:
         stale_message = (
-            f"These numbers are based on {latest.headcount_confirmed_on:%B %Y}. Since then, people have "
+            f"These numbers are based on {confirmed_on:%B %Y}. Since then, people have "
             "probably joined. Check the database for anyone missing."
         )
+    counts = _count_sizes(employees)
+    totals = {size: sum(counts[item][size] for item, _ in SIZED_ITEMS) for size in APPAREL_SIZES}
     return {
-        "office": office.name,
-        "source": {
-            "import_id": latest.id,
-            "sha256": latest.sha256,
-            "source_name": latest.source_name,
-            "imported_at": latest.imported_at.isoformat(),
-        },
-        "headcount_confirmed_on": latest.headcount_confirmed_on.isoformat(),
+        **base,
+        "headcount_confirmed_on": confirmed_on.isoformat(),
         "headcount_age_days": age_days,
         "stale": stale,
         "stale_message": stale_message,
-        "items": items,
+        "items": _items(counts),
         "totals": {"counts": totals, "total": sum(totals.values())},
         "message": None,
     }
+
+
+def build_headcount(session: Session, *, team: str | None) -> list[dict[str, Any]]:
+    """Headcount and counts by size, one entry per team. No names, emails or ids.
+
+    `team` limits the result to one team (managers). None returns every team (People team).
+    """
+    stmt = select(Employee).order_by(Employee.team, Employee.id)
+    if team is not None:
+        stmt = stmt.where(Employee.team == team)
+    by_team: dict[str, list[Employee]] = {}
+    for employee in session.scalars(stmt):
+        by_team.setdefault(employee.team, []).append(employee)
+    result = []
+    for name, members in by_team.items():
+        counts = _count_sizes(members)
+        result.append(
+            {
+                "team": name,
+                "headcount": len(members),
+                "consented": sum(1 for e in members if e.consent),
+                "counts": {item: counts[item] for item, _ in SIZED_ITEMS},
+            }
+        )
+    return result

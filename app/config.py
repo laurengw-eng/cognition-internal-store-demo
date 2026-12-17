@@ -22,6 +22,9 @@ def _int(name: str, default: int) -> int:
 class Settings:
     database_url: str = "sqlite:///./merch.db"
     warehouse_webhook_secret: str = ""  # no default on purpose
+    onboarding_webhook_secret: str = ""  # no default on purpose; refuses every call while empty
+    # Sender shown on starter kits drafted by the onboarding webhook. STUB: a demo address.
+    people_team_email: str = "people@example.com"
     # Brief: default 100 of one item. Flagged when a product's total is ABOVE this. DECISIONS.md.
     flag_threshold: int = 100
     # Low stock: fewer than this many available. Not in the source docs; DECISIONS.md, to confirm.
@@ -42,6 +45,8 @@ def load_settings() -> Settings:
     return Settings(
         database_url=os.environ.get("DATABASE_URL", "sqlite:///./merch.db"),
         warehouse_webhook_secret=os.environ.get("WAREHOUSE_WEBHOOK_SECRET", ""),
+        onboarding_webhook_secret=os.environ.get("ONBOARDING_WEBHOOK_SECRET", ""),
+        people_team_email=os.environ.get("PEOPLE_TEAM_EMAIL", "people@example.com"),
         flag_threshold=_int("FLAG_THRESHOLD", 100),
         low_stock_threshold=_int("LOW_STOCK_THRESHOLD", 20),
         stale_headcount_days=_int("STALE_HEADCOUNT_DAYS", 30),

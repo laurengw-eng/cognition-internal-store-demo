@@ -47,3 +47,42 @@ CHANNEL_EMAIL = "email"
 CHANNEL_SMS = "sms"
 CHANNEL_PEOPLE_TEAM = "people_team"
 CHANNEL_WAREHOUSE = "warehouse"
+
+# ---- Onboarding (DECISIONS.md, 'Added 17 Dec 2026 (onboarding)') -------------------------
+
+# Order kinds. A starter kit is drafted by the onboarding webhook; everything else is a standard order.
+ORDER_KIND_STANDARD = "order"
+ORDER_KIND_KIT = "starter_kit"
+
+# A kit waits here until the People team approves it. No charge and no shipment before that.
+ORDER_DRAFT_PENDING = "draft_pending_approval"
+
+# How a starter kit is fulfilled, decided when the draft is made.
+FULFIL_ON_SITE = "on_site"  # the office holds the whole kit: assembled there
+FULFIL_SHIP = "ship"        # shipped from the warehouse by the ship-by date
+
+# The onboarding to-do (one per employee).
+TODO_OPEN = "open"
+TODO_DONE = "appropriately_onboarded"
+
+# People team tasks.
+TASK_OPEN = "open"
+TASK_DONE = "done"
+TASK_CANCELLED = "cancelled"
+TASK_ASSEMBLE_ON_SITE = "assemble_kit_on_site"
+TASK_SHIP_KIT = "ship_kit"
+KIT_TASK_KINDS = (TASK_ASSEMBLE_ON_SITE, TASK_SHIP_KIT)
+
+# Starter kit contents. The owner's brief refers to an existing kit definition, but this repository has
+# none, so this list is the build's own. The colours are TO CONFIRM. Sizes come from the onboarding event.
+ITEM_T_SHIRT = "T-shirt"
+ITEM_HOODIE = "Hoodie"
+ITEM_BOTTLE = "Drink bottle"
+KIT_CONTENTS = (
+    {"product": ITEM_T_SHIRT, "colour": "Black", "size_field": "t_shirt_size"},
+    {"product": ITEM_HOODIE, "colour": "Black", "size_field": "hoodie_size"},
+    {"product": ITEM_BOTTLE, "colour": "Steel", "size_field": None},  # one size
+)
+
+# Apparel items the sizes sheet and the office batch count, with the employee field that holds each size.
+SIZED_ITEMS = ((ITEM_T_SHIRT, "t_shirt_size"), (ITEM_HOODIE, "hoodie_size"))

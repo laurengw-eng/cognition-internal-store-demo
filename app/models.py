@@ -105,11 +105,18 @@ class Order(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     ref: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)  # "MRC-2001"
-    status: Mapped[str] = mapped_column(String(20), index=True)
-    placed_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    # None for a starter kit drafted by the onboarding webhook (no signed-in person placed it).
+    placed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     placed_by_role: Mapped[str] = mapped_column(String(20))  # snapshot, used by the office KPI
     created_at: Mapped[datetime] = mapped_column(DateTime)
     placed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    kind: Mapped[str] = mapped_column(String(20), default="order")  # order | starter_kit
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)  # starter kits
+    fulfilment: Mapped[str | None] = mapped_column(String(20), nullable=True)  # starter kits: on_site | ship
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     sender_name: Mapped[str] = mapped_column(String(120))
     sender_email: Mapped[str] = mapped_column(String(200))
@@ -144,6 +151,7 @@ class Order(Base):
         back_populates="order", cascade="all, delete-orphan", order_by="OrderLine.id"
     )
     flag: Mapped[Flag | None] = relationship(back_populates="order", uselist=False)
+    employee: Mapped[Employee | None] = relationship(back_populates="kit_orders")
 
 
 class OrderLine(Base):
@@ -208,7 +216,10 @@ class WarehouseEvent(Base):
 
 
 class SizeImport(Base):
-    """One CSV import of employee sizes. Batches record which import they were built from."""
+    """One upload of the sizes sheet. Each batch records which upload its numbers came from.
+
+    The rows themselves are in `employees`. This table keeps the file's SHA-256 and its headcount date.
+    """
 
     __tablename__ = "size_imports"
 
@@ -216,26 +227,95 @@ class SizeImport(Base):
     source_name: Mapped[str] = mapped_column(String(200))
     sha256: Mapped[str] = mapped_column(String(64), unique=True)
     row_count: Mapped[int] = mapped_column(Integer)
-    headcount_confirmed_on: Mapped[date] = mapped_column(Date)  # when People team confirmed the headcount
+    headcount_confirmed_on: Mapped[date] = mapped_column(Date)  # the latest updated_on in the file
     imported_at: Mapped[datetime] = mapped_column(DateTime)
 
-    rows: Mapped[list[SizeRow]] = relationship(back_populates="size_import", cascade="all, delete-orphan")
 
+class Employee(Base):
+    """One employee and their merch sizes. Personal data: People team sees the rows; managers see counts only.
 
-class SizeRow(Base):
-    """One person's size for one item. Personal data: People team only. Holds no names."""
+    Written by the sizes sheet import and by the onboarding webhook. A size is kept only while consent is
+    true (DECISIONS.md, onboarding). `updated_on` is when the record was last confirmed: it is the
+    headcount date the office batch shows.
+    """
 
-    __tablename__ = "size_rows"
-    __table_args__ = (UniqueConstraint("import_id", "person_ref", "item"),)
+    __tablename__ = "employees"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    import_id: Mapped[int] = mapped_column(ForeignKey("size_imports.id"), index=True)
+    employee_id: Mapped[str] = mapped_column(String(40), unique=True)  # the HR id; never a name
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)  # not in the sheet
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), index=True)
-    person_ref: Mapped[str] = mapped_column(String(40))  # opaque id from the HR export, not a name
-    item: Mapped[str] = mapped_column(String(120))  # product name, e.g. "Hoodie"
-    size: Mapped[str] = mapped_column(String(20))
+    team: Mapped[str] = mapped_column(String(60), default="")
+    job_role: Mapped[str] = mapped_column(String(60), default="")
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    t_shirt_size: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    hoodie_size: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    updated_on: Mapped[date] = mapped_column(Date)
+    last_source: Mapped[str] = mapped_column(String(20))  # sheet | onboarding
 
-    size_import: Mapped[SizeImport] = relationship(back_populates="rows")
+    office: Mapped[Office] = relationship()
+    kit_orders: Mapped[list[Order]] = relationship(back_populates="employee")
+
+
+class OnboardingTodo(Base):
+    """The onboarding to-do for one employee. Checking off its kit task (or the to-do itself) marks it done."""
+
+    __tablename__ = "onboarding_todos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), unique=True)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"))
+    start_date: Mapped[date] = mapped_column(Date)
+    consent: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String(30), default="open", index=True)  # open | appropriately_onboarded
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+    employee: Mapped[Employee] = relationship()
+    office: Mapped[Office] = relationship()
+
+
+class PeopleTask(Base):
+    """A task for the People team: assemble a kit on site, or ship it by a date."""
+
+    __tablename__ = "people_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30))  # assemble_kit_on_site | ship_kit
+    title: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)  # open | done | cancelled
+    office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"), nullable=True)
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    onboarding_todo_id: Mapped[int | None] = mapped_column(ForeignKey("onboarding_todos.id"), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    done_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    office: Mapped[Office | None] = relationship()
+    employee: Mapped[Employee | None] = relationship()
+    order: Mapped[Order | None] = relationship()
+
+
+class OfficeStock(Base):
+    """Stock held at an office (for on-site kit assembly). Separate from the warehouse's stock."""
+
+    __tablename__ = "office_stock"
+    __table_args__ = (UniqueConstraint("office_id", "sku"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), index=True)
+    sku: Mapped[str] = mapped_column(String(60))
+    on_hand: Mapped[int] = mapped_column(Integer, default=0)
+    reserved: Mapped[int] = mapped_column(Integer, default=0)
+    updated_on: Mapped[date] = mapped_column(Date)
+
+    @property
+    def available(self) -> int:
+        return self.on_hand - self.reserved
 
 
 class HelpMessage(Base):

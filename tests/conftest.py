@@ -11,12 +11,16 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from seed import seed_catalogue
-from tests.support import TEST_SECRET
+from tests.support import ONBOARDING_SECRET, TEST_SECRET
 
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(database_url="sqlite://", warehouse_webhook_secret=TEST_SECRET)
+    return Settings(
+        database_url="sqlite://",
+        warehouse_webhook_secret=TEST_SECRET,
+        onboarding_webhook_secret=ONBOARDING_SECRET,
+    )
 
 
 @pytest.fixture

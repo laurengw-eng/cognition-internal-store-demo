@@ -19,11 +19,11 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, load_settings
-from app.constants import CHANNEL_WAREHOUSE, LIVE_ORDER_STATUSES
+from app.constants import CHANNEL_WAREHOUSE, FULFIL_ON_SITE, LIVE_ORDER_STATUSES
 from app.db import make_engine, make_session_factory, utcnow
 from app.models import Order, OrderLine, OutboxMessage, Variant
 from app.services import outbox
@@ -73,13 +73,17 @@ def refresh_lead_times(session: Session, client: WarehouseClient) -> int:
 
 
 def demand_snapshot(session: Session, *, now: datetime, window_days: int) -> dict[str, Any]:
-    """Live order demand by SKU, sender's office and sender's team over the window."""
+    """Live order demand by SKU, sender's office and sender's team over the window. On-site kits are left out."""
     start = now - timedelta(days=window_days)
     rows = session.execute(
         select(Variant.sku, Order.sender_office, Order.sender_team, OrderLine.quantity)
         .join(OrderLine, OrderLine.variant_id == Variant.id)
         .join(Order, Order.id == OrderLine.order_id)
-        .where(Order.status.in_(LIVE_ORDER_STATUSES), Order.placed_at >= start)
+        .where(
+            Order.status.in_(LIVE_ORDER_STATUSES),
+            Order.placed_at >= start,
+            or_(Order.fulfilment.is_(None), Order.fulfilment != FULFIL_ON_SITE),  # on-site kits never leave the office
+        )
     ).all()
     totals: dict[tuple[str, str, str], int] = {}
     for sku, office, team, qty in rows:

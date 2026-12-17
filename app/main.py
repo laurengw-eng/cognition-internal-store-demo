@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from app.config import Settings, load_settings
 from app.db import init_db, make_engine, make_session_factory
 from app.errors import ApiError
-from app.routers import admin, cart, gifting, help, me, orders, products, webhooks
+from app.routers import admin, cart, gifting, help, me, orders, people, products, webhooks
 
 
 def create_app(database_url: str | None = None, settings: Settings | None = None) -> FastAPI:
@@ -41,7 +41,7 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content=exc.body)
 
-    api_routers = (products, cart, orders, help, gifting, me, admin, webhooks)
+    api_routers = (products, cart, orders, help, gifting, me, admin, people, webhooks)
     for module in api_routers:
         app.include_router(module.router, prefix="/api")
 

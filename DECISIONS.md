@@ -103,6 +103,8 @@ Items marked **TO CONFIRM** need an owner's decision. The code works with the va
 
 ## 9. Office batch and sizes
 
+> **Superseded in part on 17 Dec 2026 (onboarding).** The batch now reads the `employees` table, not the person-reference CSV. See "Added 17 Dec 2026 (onboarding)", rules E and K. The bullets below describe the earlier build.
+
 - Pre-filled counts by item and size for an office, from an imported sizes CSV. *Source: FP §8; Brief (model as an import from CSV).*
 - Each import records its SHA-256 and the headcount date. A batch records which import it used. *Source: FP §8 (conflict: "record the sheet version it was built from").*
 - Stale headcount: older than 30 days is flagged, with the message from FP §8. **TO CONFIRM:** the 30-day threshold (env `STALE_HEADCOUNT_DAYS`).
@@ -207,3 +209,114 @@ Three features from the owner's instruction of 17 Dec 2026. The instruction gave
   - Grain of the charge: one entry per order line at unit cost times quantity (current build). Confirm this, not one entry per unit.
   - Team and office come from the order's sender snapshot, as spend already did. This does not settle the open question in section 11 (sender's team or requester's team).
   - Existing databases: the ledger starts with this change. Orders placed before it have no entries, so their spend is not in the totals. There is no backfill; `python seed.py --reset` rebuilds the demo data with entries.
+
+
+## Added 17 Dec 2026 (onboarding)
+
+The owner's instruction of 17 Dec 2026 set these rules. Each one states what it does, the reason, its source, and what is still open. The owner's words are paraphrased where noted: "work back from start date to latest ship date; if the office holds the kit, assemble on site and ping the People team; check-off marks the onboarding to-do appropriately onboarded." The sizes-sheet and headcount rules come from `docs/first-principles.md` section 8, and the approval rule from section 9.
+
+**Sources:** **Owner 17 Dec** = the instruction above. **FP §n** = `docs/first-principles.md`, section n. **Ours** = a choice made while building, where no source decides it. Every open point is marked **TO CONFIRM**.
+
+**Repository note.** The owner's instruction refers to "the existing kit definition", but this repository has none. The kit contents below are the build's own. **TO CONFIRM** the kit contents and colours before any real kit is drafted.
+
+### D. Onboarding webhook and employee record
+
+- **What it does.** `POST /api/webhooks/onboarding` takes one onboarding event: `event_id`, `employee_id`, `name`, `email`, `office`, `start_date`, `sizes` (`t_shirt`, `hoodie`) and `consent`. Every event stores the employee (the `employees` table) and an onboarding to-do (`onboarding_todos`). The event is idempotent on `event_id`: a repeat changes nothing and returns `already_processed`. The claim uses the same `webhook_events` mechanism as the warehouse webhook (`services/webhooks.py`, `process_once`). A refused event (bad size, unknown office, missing consent) is rejected before it is claimed, so the sender can resend it.
+- **Consent off.** The employee and the to-do are stored. Sizes are not stored (any existing sizes are cleared), and no kit is drafted. **Owner 17 Dec**: "store the employee and onboarding task, but do NOT store sizes and do NOT draft any kit."
+- **Consent on.** Sizes are stored in `employees` and a starter kit is drafted (rule F). **Owner 17 Dec**: "With consent: store sizes in the sizes sheet." The sizes sheet is the `employees` table (rule E).
+- **Why.** Owner 17 Dec, on consent. FP §8: "a note in onboarding that sizes are collected and used for merch." Sizes are personal data, so they are kept only with consent.
+- **Ours.** The webhook is authenticated by `X-Onboarding-Secret` (env `ONBOARDING_WEBHOOK_SECRET`). With no secret set, every call is refused (503). The brief did not say how the HR system signs its calls.
+- **Ours.** Event IDs share one `webhook_events` table, so an onboarding ID must not equal a warehouse ID. The two senders' ID formats are not checked against each other.
+- **Source.** Owner 17 Dec; FP §8; the claim mechanism is the warehouse webhook's (section A of this file).
+- **TO CONFIRM.**
+  - What the HR system sends as `event_id`, and whether it can collide with the warehouse's IDs.
+  - How the HR system authenticates (the header secret is our stub).
+  - Whether consent with a blank hoodie size should be refused (the build requires both sizes when consent is on).
+
+### E. Sizes sheet (stub) and the employees table
+
+- **What it does.** `POST /api/admin/sizes/import` (People team only) takes the sheet as CSV text in the body. The header is `employee_id, name, office, team, role, t_shirt_size, hoodie_size, consent, updated_on`. It writes `employees` and records one `size_imports` row per distinct file (its SHA-256 and headcount date). Rules: all rows are checked first, and one bad row imports nothing; a file already imported changes nothing; a row whose `updated_on` is older than the stored record is skipped (the newer record wins); `consent` false stores no sizes and counts the withheld ones; a consent turned off in the sheet declines that person's open kit (rule F).
+- **Stub.** The real sheet is an Excel workbook. An Apps Script or Power Query export would POST its CSV to this same endpoint. The sample file is `data/sizes_sheet.csv` (12 invented rows, six in San Francisco dated July 2026 and six in London dated December 2026). The old `data/sample_sizes.csv` (person references, per-item rows) is removed. `seed.py` imports the sample.
+- **Why.** Owner 17 Dec: "Add an importer… reads the CSV into an employees table. The onboarding webhook also upserts to that table." FP §8: the sheet is the source for pre-filling a batch; onboarding writes to it, and the batch reads it.
+- **Ours.** The newer-record-wins rule, so a stale sheet cannot overwrite a fresher onboarding event.
+- **Ours.** The `employees` table holds names, because the People team's full view needs them. The batch and headcount views carry no names.
+- **TO CONFIRM.**
+  - Whether the newer-record-wins rule is right.
+  - Whether one sheet covers every office, or each office sends its own file (the batch reports the latest import overall).
+  - Whether a person missing from a later sheet should be removed. The build leaves them in place.
+  - The retention period (FP §8: "a retention rule"). Nothing is deleted.
+
+### F. Starter kit draft, the two fulfilment branches, and approval
+
+- **What it does.** With consent, the webhook drafts one standard order with `kind = starter_kit` and status `draft_pending_approval`. It holds one T-shirt and one Hoodie in the employee's sizes (Black), and one Drink bottle (Steel). It reserves no stock, writes no ledger entry and sends no receipt until the People team approves. The branch is decided at drafting:
+  - **On site.** If the employee's office holds the whole kit in stock (`office_stock`, available at least one of each SKU), the kit is assembled there. The draft gets one task, "Assemble onboarding kit on site, office X, by <start_date>", and one ping to the People team (an outbox row on the people_team channel). No ship-by date is set.
+  - **Ship.** Otherwise the draft gets one task, "Ship kit by <date>", and that date is its ship-by (rule G).
+- **Approval.** `POST /api/admin/starter-kits/{id}/approve` (People team only). It checks stock (the office for on-site, the warehouse for ship), reserves it, sets the status to `placed` and writes the ledger charges with the existing ledger rules (one charge per line, unit cost times quantity). Nothing ships until the task is checked off. **Owner 17 Dec**: "When the People team approves the draft kit, write the ledger charge."
+- **Decline.** `POST /api/admin/starter-kits/{id}/decline` (People team only). Ours: not in the brief, but a draft with no way out would stay open for ever. The kit is marked declined and its open tasks cancelled.
+- **Why.** Owner 17 Dec: "No charge and no shipment until the People team approves." FP §9: "Draft orders created from an insight go to the People team for approval before they reach the vendor. Nothing is sent automatically." The same rule is applied to kits.
+- **Ours.** The kit is not reserved at draft time, because a draft may be declined. A kit line that is out of stock at approval blocks it (409, with the SKU and "N in stock"). The People team must then choose another size.
+- **Ours.** A kit drafted on site is not sent to the warehouse demand snapshot, because it never ships from the warehouse (`services/warehouse.py`). A kit cancelled after approval gives back its office stock or its warehouse stock, whichever it reserved.
+- **Ours.** `kind`, `employee_id`, `fulfilment`, `approved_by_id` and `approved_at` are new columns on the order. `placed_by_id` is now nullable, because the webhook places the draft, not a signed-in person. Only the People team can see a kit.
+- **TO CONFIRM.**
+  - The kit contents and colours (see the repository note above). The hoodie colour is Black by default.
+  - Which team the kit is charged to: the sender is the People team, so spend lands in People. This is the same open question as section 11 (sender's team or requester's team).
+  - Whether approval should block on out-of-stock lines, or let the People team pick a substitute.
+  - Whether the office stock should be reserved at approval, or checked once at drafting. The build reserves at approval.
+  - The recipient of a shipped kit. The event has no address, so the draft says "To confirm with the new starter". Where the address comes from is open.
+  - Whether the starter gets a receipt on approval. The build sends none.
+  - Whether a kit can be cancelled after its 5-minute window. The build's cut-off is blank, so after five minutes no cancel is possible.
+
+### G. Ship-by from the start date
+
+- **What it does.** For a shipped kit: ship-by = start date − (processing days + the longest lead time among the kit's SKUs). A SKU with no lead time from the warehouse (0) uses the transit default (5 days). The processing and transit days are settings (env `PROCESSING_DAYS` = 2, `TRANSIT_DAYS` = 5). Example: start 11 Jan 2027, all SKUs in stock, ship-by 4 Jan 2027. Hoodie XL black, 21-day lead time, ship-by 19 Dec 2026.
+- **Why.** Owner 17 Dec: "work back from start date to latest ship date", using "processing 2 days + warehouse lead time for each SKU, default 5 days transit." The lead times come from the warehouse stub (`Variant.lead_time_days`).
+- **Source.** Owner 17 Dec; `services/shipping.py` (`kit_ship_by`); the lead-time source is FP §11 and the warehouse stub.
+- **TO CONFIRM.**
+  - The processing and transit days (2 and 5 are the owner's defaults as written, not confirmed).
+  - Whether transit is added on top of a restock lead time. The owner's wording can be read as a sum (21-day restock plus 5-day transit plus 2 days' processing, 28 days). The build reads a known lead time as replacing the transit default, giving 23 days. Confirm which.
+  - Whether a shipped kit that is approved late can still meet its ship-by. Nothing blocks it.
+
+### H. Check-off and the onboarding to-do
+
+- **What it does.** `POST /api/admin/tasks/{id}/check-off` (People team only) closes a People team task. Checking off a kit task (assemble or ship) sets its onboarding to-do to `appropriately_onboarded`. `POST /api/admin/onboarding/{id}/check-off` closes the to-do directly, for an employee with no kit. A kit task cannot be checked off before its kit is approved (409). The to-do cannot be checked off while its kit task is open, or while its kit is still a draft (409).
+- **Why.** Owner 17 Dec: "when they check off the task, mark the onboarding to-do 'appropriately_onboarded'."
+- **Ours.** The two check-off paths and their 409 guards. The owner's wording names only the kit task.
+- **TO CONFIRM.** Who may check off: the People team only in the build. Whether a manager should be able to check off a task for their own team.
+
+### I. Consent withdrawal and a changed start date
+
+- **Withdrawal.** When consent is turned off (by a later event or a sheet row), the employee's sizes are cleared, and an unapproved draft is declined with its open tasks cancelled. An approved kit is left as it is. **TO CONFIRM** what happens to an approved kit once consent is withdrawn.
+- **Start date changed.** A later event with a different start date rebuilds the open draft: its ship-by or on-site task is recalculated, and the old task is cancelled. An approved kit is not changed. **TO CONFIRM** what the People team should do with an approved kit whose start date moves.
+- **Why.** Owner 17 Dec asks for consent to be recorded and revoked and for a kit to follow the start date. FP §10 step 4 says the orderer never picks a ship date, so the system must follow the start date.
+- **TO CONFIRM.** How consent is recorded: today it is a `consent` field on the event or sheet row. The build keeps no record of who gave it, when, or where, and no separate revocation endpoint exists.
+
+### J. Who sees what (roles)
+
+| Role | Can see | Endpoint |
+|---|---|---|
+| People team | every employee row, with names and sizes | `GET /api/admin/employees` |
+| People team | the office batch, the sizes sheet import, the onboarding list, kit decisions, check-offs, the tasks list | `GET /api/admin/batch`, `POST /api/admin/sizes/import`, `GET /api/admin/onboarding`, the starter-kit and task endpoints |
+| Manager | headcount and counts by size for their own team. No names, emails or ids | `GET /api/admin/headcount` (their team only) |
+| Member | their own sizes only. Nobody else's row can be requested | `GET /api/me/sizes` |
+
+- **Why.** Owner 17 Dec: "People team sees all employees and sizes and can run the batch and check-offs; managers see headcount and counts by size for their own team but not names; members see only their own sizes." FP §8: "Sizes must not be visible to managers or other staff unless the owner decides so."
+- **Ours.** A member finds their row by matching the signed-in email to `employees.email`. The sheet has no email column, so a sheet row is linked to a member only once an onboarding event has supplied the email. The demo seed links `E-1001` to `member@example.com`; that link is seed-only.
+- **Ours.** The existing role model (`deps.py`, `require_roles`) enforces this. Tests cover each role.
+- **TO CONFIRM.**
+  - Whether managers should see names. The build says no. FP §8 leaves the owner to decide.
+  - How a sheet row is linked to a member when the sheet has no email (the sheet has no email column, and the owner's column list does not include one).
+
+### K. Office batch, rebuilt on employees
+
+- **What it does.** `GET /api/admin/batch?office=…` (People team only) now pre-fills its counts from `employees`. Sizes count only for employees with consent. It still shows the headcount date (the latest `updated_on` for that office), flags a stale date (over 30 days, the existing message), and gives the itemised counts and a total. Items are T-shirt and Hoodie only, because the sample sheet has no Crew neck column.
+- **Response changes.** The keys are unchanged, with three changes. `source` is now the latest sheet import (`import_id`, `sha256`, `source_name`, `imported_at`), or null if no sheet has been imported. A new `headcount` object gives `employees` and `consented`. The "no data" `message` now reads "No employees are recorded for this office yet." `headcount_age_days` is null when there are no employees.
+- **Why.** Owner 17 Dec: "pre-fill counts from the employees table for the chosen office (sizes only for consented employees), show the headcount-last-confirmed date, flag staleness (> 30 days), and show itemised and total counts."
+- **Ours.** Onboarding events set `updated_on` to the day they are received, so a new starter moves the office's headcount date forward. That is how a stale batch is refreshed without a new sheet. **TO CONFIRM.**
+- **Test changes.** The batch tests (`tests/test_batch.py`) were rewritten onto the employees source in the same commit. Ten existing test names were kept, two of them reworded (the duplicate-row and no-data tests), two new ones added. The Crew neck expectation was dropped, since the sample sheet has no Crew neck. Every other existing test is unchanged; `conftest.py` and `support.py` only gained the onboarding secret and an event builder.
+- **TO CONFIRM.** Whether the batch should show employees without consent in the headcount (the build counts them there but not in sizes).
+
+### L. Limits of this build
+
+- **Schema.** New tables and columns are created on startup, but existing columns are not altered. A database created before this commit needs `python seed.py --reset`.
+- **Stubs.** The sizes sheet (rule E), office stock (sample data), the HR webhook sender (rule D), the demo member link (rule J), and the outbox (email, SMS and the People team queue are recorded, not sent).
+- **Not built.** No scheduler; no carrier or pick job; no Excel workbook or Apps Script; no real HR connection; no receipt to the starter; no deletion of leavers (rule E).

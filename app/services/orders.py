@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.constants import (
     FLAG_DECLINED,
+    FULFIL_ON_SITE,
     FLAG_PENDING,
     ORDER_CANCELLED,
     ORDER_FLAGGED,
@@ -31,7 +32,7 @@ from app.errors import ApiError
 from app.models import Cart, CartLine, Office, Order, OrderLine, User, Variant
 from app.services import flags, ledger, outbox
 from app.services.shipping import cancel_cutoff_for, earliest_date_needed, ship_by_for
-from app.services.stock import in_stock_message, release, reserve
+from app.services.stock import in_stock_message, release, release_office, reserve
 
 OFFICE_PURPOSE_QUESTION = "What is this for, who is it for, and which event or team needs it?"
 
@@ -96,7 +97,7 @@ def replace_cart_lines(session: Session, cart: Cart, user: User, lines: list[dic
 # ---- placement ---------------------------------------------------------------------------
 
 
-def _assign_ref(order: Order) -> None:
+def assign_ref(order: Order) -> None:
     order.ref = f"MRC-{2000 + order.id}"
 
 
@@ -168,7 +169,7 @@ def place_order(
     )
     session.add(order)
     session.flush()
-    _assign_ref(order)
+    assign_ref(order)
     for variant, qty in per_variant.values():
         order.lines.append(OrderLine(variant=variant, quantity=qty, unit_cost_cents=variant.unit_cost_cents))
     order.to_office = is_office_delivery(session, recipient["address"], recipient["location_type"])
@@ -278,7 +279,10 @@ def cancel_order(session: Session, *, order: Order, user: User, settings: Settin
             },
         )
     for line in order.lines:
-        release(line.variant, line.quantity)
+        if order.fulfilment == FULFIL_ON_SITE:
+            release_office(session, order.employee.office_id, line.variant.sku, line.quantity)  # on-site kit
+        else:
+            release(line.variant, line.quantity)
     if order.flag is not None and order.flag.status == FLAG_PENDING:
         # Close the People team's open flag, so it cannot approve an order that was cancelled.
         order.flag.status = FLAG_DECLINED

@@ -87,3 +87,34 @@ class GiftingRequestIn(BaseModel):
     details: str = Field(min_length=1, max_length=2000)
     contact: str = Field(min_length=3, max_length=200)
     needed_by: date | None = None
+
+
+class OnboardingSizesIn(BaseModel):
+    """Sizes for merch. Kept only when consent is true (services/onboarding.py)."""
+
+    t_shirt: str | None = Field(default=None, max_length=20)
+    hoodie: str | None = Field(default=None, max_length=20)
+
+
+class OnboardingEventIn(BaseModel):
+    """POST /api/webhooks/onboarding. event_id makes a repeat of the same event change nothing."""
+
+    event_id: str = Field(min_length=1, max_length=100)
+    employee_id: str = Field(min_length=1, max_length=40, description="The HR id. Never a name.")
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=200)
+    office: str = Field(min_length=1, max_length=100)
+    start_date: date
+    sizes: OnboardingSizesIn = Field(default_factory=OnboardingSizesIn)
+    consent: bool = Field(description="True when the employee agrees that their sizes may be used for merch.")
+
+    @field_validator("email")
+    @classmethod
+    def _email_has_at(cls, value: str) -> str:
+        if "@" not in value:
+            raise ValueError("email must contain @")
+        return value
+
+
+class KitDeclineIn(BaseModel):
+    note: str | None = Field(default=None, max_length=300)

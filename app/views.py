@@ -16,7 +16,8 @@ from app.constants import (
     ROLE_PEOPLE_TEAM,
     STOCK_OUT,
 )
-from app.models import Cart, Flag, Order, Product, User, Variant
+from app.constants import ORDER_KIND_KIT
+from app.models import Cart, Employee, Flag, OnboardingTodo, Order, PeopleTask, Product, User, Variant
 from app.services.orders import sender_defaults
 from app.services.stock import in_stock_message, stock_state
 
@@ -171,4 +172,79 @@ def me_out(user: User) -> dict[str, Any]:
         "team": user.team,
         "office": user.office.name if user.office else None,
         "sender_defaults": sender_defaults(user),
+    }
+
+
+# ---- onboarding and sizes (DECISIONS.md, 'Added 17 Dec 2026 (onboarding)') ---------------
+
+
+def employee_out(employee: Employee) -> dict[str, Any]:
+    """Full row. People team only: names and sizes of individuals."""
+    return {
+        "employee_id": employee.employee_id,
+        "name": employee.name,
+        "email": employee.email,
+        "office": employee.office.name,
+        "team": employee.team,
+        "job_role": employee.job_role,
+        "start_date": employee.start_date.isoformat() if employee.start_date else None,
+        "consent": employee.consent,
+        "t_shirt_size": employee.t_shirt_size,
+        "hoodie_size": employee.hoodie_size,
+        "updated_on": employee.updated_on.isoformat(),
+        "last_source": employee.last_source,
+    }
+
+
+def own_sizes_out(employee: Employee | None) -> dict[str, Any]:
+    """A member's own sizes. Only ever the signed-in person's row."""
+    if employee is None:
+        return {"on_file": False, "consent": False, "t_shirt_size": None, "hoodie_size": None, "updated_on": None}
+    return {
+        "on_file": True,
+        "consent": employee.consent,
+        "t_shirt_size": employee.t_shirt_size,
+        "hoodie_size": employee.hoodie_size,
+        "updated_on": employee.updated_on.isoformat(),
+    }
+
+
+def onboarding_out(todo: OnboardingTodo, open_tasks: int) -> dict[str, Any]:
+    employee = todo.employee
+    kit = None
+    kit_order = next(
+        (o for o in sorted(employee.kit_orders, key=lambda o: o.id, reverse=True) if o.kind == ORDER_KIND_KIT),
+        None,
+    )
+    if kit_order is not None:
+        kit = {
+            "order_ref": kit_order.ref,
+            "status": kit_order.status,
+            "fulfilment": kit_order.fulfilment,
+            "ship_by": kit_order.ship_by.isoformat() if kit_order.ship_by else None,
+        }
+    return {
+        "id": todo.id,
+        "employee_id": employee.employee_id,
+        "name": employee.name,
+        "office": todo.office.name,
+        "start_date": todo.start_date.isoformat(),
+        "consent": todo.consent,
+        "status": todo.status,
+        "open_tasks": open_tasks,
+        "kit": kit,
+    }
+
+
+def task_out(task: PeopleTask) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "kind": task.kind,
+        "title": task.title,
+        "status": task.status,
+        "office": task.office.name if task.office else None,
+        "employee_id": task.employee.employee_id if task.employee else None,
+        "order_ref": task.order.ref if task.order else None,
+        "due_date": task.due_date.isoformat() if task.due_date else None,
+        "done_at": task.done_at.isoformat() if task.done_at else None,
     }

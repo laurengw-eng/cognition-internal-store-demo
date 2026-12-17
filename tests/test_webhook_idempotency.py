@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.models import OutboxMessage, Variant, WarehouseEvent, WebhookEvent
+from app.models import OutboxMessage, ReconciliationItem, Variant, WarehouseEvent, WebhookEvent
 from tests.support import HOME_RECIPIENT, MEMBER, H, TEST_SECRET, make_cart, order_body
 
 HOOK = "/api/webhooks/warehouse"
@@ -46,23 +46,23 @@ def test_same_tracking_event_twice_yields_one_email_to_sender_and_one_to_recipie
 
     second = client.post(HOOK, json=body, headers=_secret())
     assert second.status_code == 200
-    assert second.json()["result"] == "already_processed"
-    assert second.json()["message"] == "already processed"
+    assert second.json()["result"] == "duplicate"
 
     rows = _tracking_rows(db)
     assert [r.recipient for r in rows] == ["member@example.com", HOME_RECIPIENT["contact"]]
     assert db.scalar(select(func.count(WebhookEvent.id)).where(WebhookEvent.event_id == "evt-track-1")) == 1
 
 
-def test_repeated_event_id_with_a_different_payload_changes_nothing(client, db):
+def test_repeated_event_id_with_a_different_payload_is_refused_and_changes_nothing(client, db):
     order = _place(client)
     client.post(HOOK, json=_tracking(order["ref"], "evt-track-2", "1Z-FIRST"), headers=_secret())
     again = client.post(HOOK, json=_tracking(order["ref"], "evt-track-2", "1Z-SECOND"), headers=_secret())
 
-    assert again.status_code == 200
-    assert again.json()["result"] == "already_processed"
+    assert again.status_code == 409  # section 14, rule 2: refused, not accepted silently
+    assert again.json()["result"] == "conflict"
     assert len(_tracking_rows(db)) == 2
     assert client.get(f"/api/orders/{order['id']}", headers=H(MEMBER)).json()["tracking_number"] == "1Z-FIRST"
+    assert db.scalar(select(func.count(ReconciliationItem.id))) == 1
 
 
 def test_a_new_event_id_for_the_same_tracking_number_still_sends_nothing_new(client, db):
@@ -83,7 +83,7 @@ def test_repeated_stock_event_does_not_change_stock_again(client, db):
 
     replay = client.post(HOOK, json=first, headers=_secret())
     assert replay.status_code == 200
-    assert replay.json()["result"] == "already_processed"
+    assert replay.json()["result"] == "duplicate"
 
     db.expire_all()
     assert db.scalar(select(Variant).where(Variant.sku == "CG-HOOD-BLK-XL")).on_hand == 5

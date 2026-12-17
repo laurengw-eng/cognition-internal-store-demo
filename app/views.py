@@ -17,7 +17,7 @@ from app.constants import (
     STOCK_OUT,
 )
 from app.constants import ORDER_KIND_KIT
-from app.models import Cart, Employee, Flag, OnboardingTodo, Order, PeopleTask, Product, User, Variant
+from app.models import Cart, Employee, Flag, OnboardingTodo, Order, PeopleTask, Product, ReconciliationItem, User, Variant
 from app.services.orders import sender_defaults
 from app.services.stock import in_stock_message, stock_state
 
@@ -247,4 +247,20 @@ def task_out(task: PeopleTask) -> dict[str, Any]:
         "order_ref": task.order.ref if task.order else None,
         "due_date": task.due_date.isoformat() if task.due_date else None,
         "done_at": task.done_at.isoformat() if task.done_at else None,
+    }
+
+
+def reconciliation_out(item: ReconciliationItem) -> dict[str, Any]:
+    """A warehouse update held for the People team (first-principles.md section 14). People team only."""
+    return {
+        "id": item.id,
+        "kind": item.kind,
+        "status": item.status,
+        "summary": item.summary,
+        "order_ref": item.order.ref if item.order else item.details.get("order_ref"),
+        "event_id": item.event_id,
+        "details": item.details,
+        "created_at": item.created_at.isoformat(),
+        "decided_at": item.decided_at.isoformat() if item.decided_at else None,
+        "decision_note": item.decision_note,
     }

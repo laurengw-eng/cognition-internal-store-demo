@@ -1,7 +1,8 @@
 """Warehouse webhook: tracking numbers and stock counts. Protected by a shared secret header.
 
 The secret comes from WAREHOUSE_WEBHOOK_SECRET. If it is not set, every call is refused (503).
-An event with an event_id that was already processed returns 200 'already_processed' (services/webhooks.py).
+An event_id already processed returns 200 'duplicate' when the details are identical, and 409 when they differ,
+with a reconciliation item for the People team and the warehouse (services/webhooks.py, first-principles.md section 14).
 """
 
 from __future__ import annotations

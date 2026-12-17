@@ -15,12 +15,13 @@ from app.constants import FLAG_PENDING, ROLE_MANAGER, ROLE_PEOPLE_TEAM
 from app.db import utcnow
 from app.deps import get_session, get_settings, require_roles
 from app.errors import ApiError
-from app.models import Flag, Order, User
-from app.schemas import FlagDecisionIn
+from app.models import Flag, Order, ReconciliationItem, User
+from app.schemas import FlagDecisionIn, ReconciliationDecisionIn
 from app.services import flags as flag_service
+from app.services import reconciliation
 from app.services.batch import build_office_batch
 from app.services.kpis import kpis, month_over_month_pct, spend_report, stock_board
-from app.views import flag_out
+from app.views import flag_out, reconciliation_out
 
 router = APIRouter(prefix="/admin", tags=["people team admin"])
 
@@ -114,3 +115,38 @@ def get_batch(
         now=utcnow(),
         stale_days=settings.stale_headcount_days,
     )
+
+
+@router.get("/reconciliations")
+def list_reconciliations(
+    status: Literal["open", "approved", "declined", "all"] = "open",
+    user: User = Depends(PEOPLE_ONLY),
+    session: Session = Depends(get_session),
+) -> list[dict]:
+    """Warehouse updates held for the People team: conflicting events and replaced tracking numbers (section 14)."""
+    stmt = select(ReconciliationItem).order_by(ReconciliationItem.created_at.desc(), ReconciliationItem.id.desc())
+    if status != "all":
+        stmt = stmt.where(ReconciliationItem.status == status)
+    return [reconciliation_out(item) for item in session.scalars(stmt).all()]
+
+
+@router.post("/reconciliations/{item_id}/decide")
+def decide_reconciliation(
+    item_id: int,
+    body: ReconciliationDecisionIn,
+    user: User = Depends(PEOPLE_ONLY),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Approve a replaced tracking number (this sends its tracking emails) or decline it. Nothing is sent before this."""
+    item = session.get(ReconciliationItem, item_id)
+    if item is None:
+        raise ApiError(404, {"message": "Reconciliation item not found."})
+    item = reconciliation.decide(
+        session,
+        item,
+        decider_id=user.id,
+        decision=body.decision,
+        note=body.note,
+        now=utcnow(),
+    )
+    return reconciliation_out(item)

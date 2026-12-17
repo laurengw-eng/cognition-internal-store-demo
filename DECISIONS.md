@@ -77,7 +77,8 @@ Items marked **TO CONFIRM** need an owner's decision. The code works with the va
 | Recipient contact with no `@` is recorded as an SMS message | Ours | **TO CONFIRM:** SMS for phone-only recipients. Nothing is sent. |
 | Tracking emails to sender and recipient when the warehouse sends a tracking number | FP §10 (tracking emails); Brief | Recorded in the outbox, one per person. |
 | A repeat webhook with the same tracking number sends nothing | Ours | Idempotent. |
-| A new tracking number sends again | Ours | **TO CONFIRM.** |
+| A blank tracking number becoming a number is the first tracking update: emails go to sender and recipient | FP §14 (rule 3) | Section M. |
+| A new tracking number on an order that already has one: nothing sent to sender or recipient; the order keeps its number; a reconciliation item goes to the People team and the warehouse; a person approves before any email | FP §14 (rule 4; the owner's rule of 17 Dec 2026) | Phase one. Section M. The phase two note is in section M. |
 | Cancel free for 5 minutes after placing | FP §11; FP §10 step 5; Brief | Inclusive at exactly 5 minutes. Env `FREE_CANCEL_MINUTES`. |
 | After 5 minutes, cancel until a cut-off date before shipping is scheduled | FP §11; Brief | Cut-off = start of the day before ship-by. **TO CONFIRM:** the cut-off day, since the sources say "a set date" without naming it. |
 | The orderer may cancel their own order. The People team may cancel any order. The window applies to both. | Ours | **TO CONFIRM:** whether the People team can cancel outside the window. |
@@ -116,7 +117,7 @@ Items marked **TO CONFIRM** need an owner's decision. The code works with the va
 ## 10. Warehouse
 
 - The webhook (`POST /api/webhooks/warehouse`) needs the header `X-Warehouse-Secret`, compared in constant time. With no secret configured it refuses every call (503). *Source: Brief.*
-- Stock events set on-hand and lead time. Each is kept in `warehouse_events`. Tracking events set the tracking number and status.
+- Stock events set on-hand and lead time. Each is kept in `warehouse_events`. Tracking events set the tracking number and status. A different tracking number on an order that already has one is held for the People team (section M).
 - Demand snapshot: live orders by SKU, sender's office and sender's team, over 30 days. Pushed to the warehouse interface and recorded in the outbox. *Source: FP §9; Brief (pluggable interface, stubbed warehouse).*
 - **Not built:** the scheduled push "every few minutes" (FP §9). `python -m app.services.warehouse` runs it by hand. **TO CONFIRM:** scheduler and interval.
 - Insights, per SKU, each naming one action. *Source: FP §9.*
@@ -180,13 +181,13 @@ Three features from the owner's instruction of 17 Dec 2026. The instruction gave
 
 ### A. Idempotent warehouse webhooks
 
-- **What it does.** A warehouse event (`tracking` or `stock`) may carry an `event_id`. The first time an ID arrives, the event is processed and the ID is stored in `webhook_events`, whose `event_id` is unique. The ID is written in the same transaction as the event's effects. A repeat of the ID returns 200 with `{"result": "already_processed", "message": "already processed"}` and changes nothing: no tracking email, no stock change, no second outbox row. A failed event (unknown order, or an order that cannot take tracking) is rolled back with its ID, so the warehouse can retry it.
+- **What it does.** A warehouse event (`tracking` or `stock`) may carry an `event_id`. The first time an ID arrives, the event is processed and the ID is stored in `webhook_events`, whose `event_id` is unique. The ID is written in the same transaction as the event's effects. A repeat of the ID with identical details returns 200 with `{"result": "duplicate"}` and changes nothing: no tracking email, no stock change, no second outbox row. (Changed 17 Dec, section M: a repeat with different details is refused with 409, not answered "already processed".) A failed event (unknown order, or an order that cannot take tracking) is rolled back with its ID, so the warehouse can retry it.
 - **Why.** Owner's instruction: a repeated warehouse message must not send a second tracking email or change stock again. Repeat emails are confusion the People team has to answer (first-principles.md section 7, "confusion and troubleshooting").
 - **Payments analogy.** Idempotent webhook handling, as in Stripe's event IDs: the receiver records each event ID it has handled, acknowledges a repeat, and does not act on it again.
 - **Open questions.**
   - Should `event_id` be required? It is optional here, so existing callers and tests keep working. An event without an ID keeps the older rule: a tracking number already on the order sends nothing new.
   - How long to keep `webhook_events` rows (retention period). Not set.
-  - A repeated ID with a different body is answered "already processed" and ignored. Should it be refused with 409 instead, so a warehouse fault shows?
+  - A repeated ID with a different body is answered "already processed" and ignored. Should it be refused with 409 instead, so a warehouse fault shows? **Answered 17 Dec (section M, rule 2): refused with 409, and a reconciliation item is opened.**
 
 ### B. Refund on cancel
 
@@ -320,3 +321,40 @@ The owner's instruction of 17 Dec 2026 set these rules. Each one states what it 
 - **Schema.** New tables and columns are created on startup, but existing columns are not altered. A database created before this commit needs `python seed.py --reset`.
 - **Stubs.** The sizes sheet (rule E), office stock (sample data), the HR webhook sender (rule D), the demo member link (rule J), and the outbox (email, SMS and the People team queue are recorded, not sent).
 - **Not built.** No scheduler; no carrier or pick job; no Excel workbook or Apps Script; no real HR connection; no receipt to the starter; no deletion of leavers (rule E).
+
+### M. Warehouse update rules (section 14)
+
+**Source.** The owner's rule of 17 Dec 2026, `docs/first-principles.md` section 14 in the people-ops case study. Each rule below cites it.
+
+- **What it does.** A warehouse event with an `event_id` is judged against the first event with that ID:
+  - **Rule 1, same ID and identical details.** 200, `{"result": "duplicate"}`. Nothing is sent, nothing changes, and no claim row is added.
+  - **Rule 2, same ID and different details.** 409, `{"result": "conflict", "reconciliation_id": N}`. Nothing is applied. A reconciliation item (`event_conflict`) is opened for the People team and the warehouse. Stock events follow the same rule.
+  - **Rule 3, blank tracking number becomes a number.** The normal first update: `tracking_recorded`, with one email each to the sender and the recipient.
+  - **Rule 4, same order, a new tracking number replacing one.** 200, `{"result": "tracking_flagged", "messages_recorded": 0, "reconciliation_id": N}`. No email to the sender or the recipient, and the order keeps its old number. A reconciliation item (`tracking_replaced`) holds the new number, its carrier and the previous number. The same replacement arriving again reuses the open item.
+  - **Rule 5, phase one.** Every item is recorded twice in the outbox, on the `people_team` channel and on the `warehouse` channel, as flags are. The People team lists open items with `GET /api/admin/reconciliations` and decides with `POST /api/admin/reconciliations/{id}/decide`. **Approve** on a tracking item sets the order's number and carrier and sends the two tracking emails. **Decline** closes it and sends nothing. An approval is refused when the order's number has changed since the item was opened, and a conflicting event can never be approved.
+- **Why.** Owner (section 14): tracking numbers should not reach people twice or change without someone accountable seeing it. A changed number on the same order is a warehouse error to reconcile.
+- **Schema change, on startup, nothing dropped.**
+  1. New table `reconciliation_items`, created by `create_all`.
+  2. New nullable column `webhook_events.payload_hash` (sha256 of the event's details, without its ID). `init_db` adds it to the existing table and leaves every row alone. Claims made before this change have no hash, so a repeat of one of them is answered `duplicate` and is not checked for a conflict. No `seed.py --reset` is needed.
+  3. Onboarding events keep `already_processed` and have no details check. Their claims also have no hash.
+- **Ours.** Choices made while building, where the rule is silent:
+  - Rule 4 does not write the new number to the order. The number waits on the item, so the sender and the recipient see no change until approval.
+  - Rule 2 returns 409 to the warehouse, because the rule says the backend refuses the update.
+  - Rule 4 returns 200, because the rule names no status code. The warehouse does not retry it.
+  - A flag is a reconciliation item, not a `flags` row. A flag's decision only accepts flagged orders, and a shipped order is not flagged.
+  - The Slack path is recorded, not sent: the People team's queue is an outbox row, the same as flags. The decision is the endpoint above, and no Slack message is sent.
+- **TO CONFIRM.**
+  - How the People team's Slack message is posted, and whether approval happens in Slack or in the endpoint. Today the queue is recorded and the endpoint decides.
+  - Whether a rule 2 conflict should return 409 to the warehouse (built) or 200 with the item only.
+  - Whether a rule 4 approval should also replace the carrier (built) or keep the original carrier.
+  - Whether a claim with no stored hash should be treated as a duplicate (built) or refused with 409 when its details cannot be checked.
+  - Retention for `reconciliation_items` and `webhook_events` (not set).
+
+#### Phase two design note (not built)
+
+Phase two is the step the owner's rule names after trust is earned: the warehouse and the People team are copied automatically, without a person approving first. This build does not do it. The design, for the owner to approve before anyone builds it:
+
+- **Reading to confirm.** Phase two sends the replacement tracking emails to the sender and the recipient without approval, and copies the warehouse and the People team on each one. Phase one holds those emails until a person approves them.
+- **Where it changes.** One place. In `services/reconciliation.py`, `open_tracking_change` would call the same approval step that `decide` runs now, with the system as the decider, and send the copies on the `warehouse` and `people_team` channels. The webhook, the outbox and the rule 1 to 3 handling stay as they are.
+- **Trigger.** The owner's decision. The evidence is the phase one record: how often the People team approved a held replacement, and how often the held replacement turned out to be a real change. Period not set (first-principles.md section 20, trade-off 10).
+- **Until then.** Every replacement waits in the People team's queue, and the decision is the endpoint above.

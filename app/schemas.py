@@ -58,6 +58,11 @@ class FlagDecisionIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class ReconciliationDecisionIn(BaseModel):
+    decision: Literal["approve", "decline"]
+    note: str | None = Field(default=None, max_length=500)
+
+
 class TrackingEventIn(BaseModel):
     type: Literal["tracking"]
     # The warehouse's ID for this event. A repeat of it is answered 'already processed' (services/webhooks.py).

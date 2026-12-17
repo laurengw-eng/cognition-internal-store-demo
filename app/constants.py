@@ -86,3 +86,12 @@ KIT_CONTENTS = (
 
 # Apparel items the sizes sheet and the office batch count, with the employee field that holds each size.
 SIZED_ITEMS = ((ITEM_T_SHIRT, "t_shirt_size"), (ITEM_HOODIE, "hoodie_size"))
+
+# ---- Warehouse update rules (first-principles.md section 14; DECISIONS.md section M) ----------
+
+# Reconciliation items: a warehouse update the backend will not apply on its own.
+RECON_EVENT_CONFLICT = "event_conflict"        # same event ID, different details: refused with 409
+RECON_TRACKING_REPLACED = "tracking_replaced"  # order already had a tracking number; a different one came
+RECON_OPEN = "open"
+RECON_APPROVED = "approved"
+RECON_DECLINED = "declined"

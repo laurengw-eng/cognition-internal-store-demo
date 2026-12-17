@@ -73,11 +73,15 @@ def test_repeated_webhook_sends_nothing_new(client, db):
     assert len(_tracking_rows(db)) == 2
 
 
-def test_a_new_tracking_number_sends_again(client, db):
+def test_a_new_tracking_number_on_an_order_that_has_one_sends_nothing(client, db):
+    # section 14, rule 4: held for the People team and the warehouse; no email until a person approves
     order = _place(client)
     client.post(HOOK, json=_tracking(order["ref"], "1Z-TEST-1"), headers=_secret())
-    client.post(HOOK, json=_tracking(order["ref"], "1Z-TEST-2"), headers=_secret())
-    assert len(_tracking_rows(db)) == 4
+    held = client.post(HOOK, json=_tracking(order["ref"], "1Z-TEST-2"), headers=_secret())
+    assert held.status_code == 200
+    assert held.json()["result"] == "tracking_flagged"
+    assert held.json()["messages_recorded"] == 0
+    assert len(_tracking_rows(db)) == 2
 
 
 def test_unknown_order_and_cancelled_order_are_refused(client):

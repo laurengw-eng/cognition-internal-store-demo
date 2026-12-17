@@ -365,6 +365,34 @@ class WebhookEvent(Base):
     event_type: Mapped[str] = mapped_column(String(20))  # tracking | stock
     result: Mapped[str] = mapped_column(String(40))  # the result returned the first time
     received_at: Mapped[datetime] = mapped_column(DateTime)
+    # sha256 of the event's details (not its ID). Warehouse events set it; a repeat with other details is refused.
+    # NULL for claims made before it was kept, and for onboarding events.
+    payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class ReconciliationItem(Base):
+    """A warehouse update the backend would not apply on its own, held for the People team (section 14).
+
+    event_conflict: an event ID came again with other details. Refused with 409; never applied.
+    tracking_replaced: an order that had a tracking number got a different one. Nothing is sent to the
+    sender or the recipient, and the order keeps its number, until a person approves it.
+    """
+
+    __tablename__ = "reconciliation_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30), index=True)  # event_conflict | tracking_replaced
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)  # open | approved | declined
+    summary: Mapped[str] = mapped_column(String(500))
+    event_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    details: Mapped[dict] = mapped_column(JSON)  # the update as the warehouse sent it, plus the order's previous number
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    order: Mapped[Order | None] = relationship()
 
 
 class LedgerEntry(Base):

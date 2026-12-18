@@ -116,6 +116,15 @@ class Order(Base):
     kind: Mapped[str] = mapped_column(String(20), default="order")  # order | starter_kit
     employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)  # starter kits
     fulfilment: Mapped[str | None] = mapped_column(String(20), nullable=True)  # starter kits: on_site | ship
+    # Starter kits: the starter's home office (the sign-up's answer). The kit is stocked, assembled and shipped from
+    # its country's holiday calendar. Set when the draft is made; the People team can change it by override.
+    kit_office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"), nullable=True)
+    # Starter kits: True when the People team set the ship-by date by hand. Approval then keeps it.
+    ship_by_overridden: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # The ship window's breakdown (processing, restock, transit, buffer, total), as the API returns it. None when no ship-by.
+    ship_window: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Every People team override, oldest first: {note, by, by_id, at, changes: [{field, from, to}]}. Never edited.
+    override_log: Mapped[list | None] = mapped_column(JSON, nullable=True)
     approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -154,6 +163,14 @@ class Order(Base):
     )
     flag: Mapped[Flag | None] = relationship(back_populates="order", uselist=False)
     employee: Mapped[Employee | None] = relationship(back_populates="kit_orders")
+    kit_office: Mapped[Office | None] = relationship()
+
+    @property
+    def office_for_kit(self) -> Office | None:
+        """Where a starter kit is held and assembled: its home office. Falls back to the employee's office for rows made before it was kept."""
+        if self.kit_office is not None:
+            return self.kit_office
+        return self.employee.office if self.employee is not None else None
 
 
 class OrderLine(Base):

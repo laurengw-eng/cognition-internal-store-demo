@@ -68,6 +68,7 @@ def onboarding_event(**overrides) -> dict:
         "name": "Test Starter",
         "email": "starter@example.com",
         "office": "San Francisco",
+        "home_office": "San Francisco",
         "start_date": "2027-01-11",
         "sizes": {"t_shirt": "M", "hoodie": "L"},
         "consent": True,

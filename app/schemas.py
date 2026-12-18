@@ -126,7 +126,12 @@ class OnboardingEventIn(BaseModel):
     employee_id: str = Field(min_length=1, max_length=40, description="The HR id. Never a name.")
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(min_length=3, max_length=200)
-    office: str = Field(min_length=1, max_length=100)
+    office: str = Field(min_length=1, max_length=100, description="The starter's office in the HR record.")
+    home_office: str | None = Field(
+        default=None,
+        max_length=100,
+        description="The starter's home office from the sign-up. The kit ships there. Blank means the sign-up gave none: no kit is drafted.",
+    )
     start_date: date
     sizes: OnboardingSizesIn = Field(default_factory=OnboardingSizesIn)
     consent: bool = Field(description="True when the employee agrees that their sizes may be used for merch.")
@@ -138,6 +143,26 @@ class OnboardingEventIn(BaseModel):
             raise ValueError("email must contain @")
         return value
 
+    @field_validator("home_office")
+    @classmethod
+    def _blank_home_office_is_none(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return value.strip()
 
-class KitDeclineIn(BaseModel):
-    note: str | None = Field(default=None, max_length=300)
+
+class KitOverrideIn(BaseModel):
+    """The People team's override of a draft kit (POST /api/admin/starter-kits/{id}/override). Only what is sent changes."""
+
+    note: str = Field(min_length=1, max_length=300, description="Why. Required, and recorded on the order.")
+    office: str | None = Field(default=None, max_length=100, description="Change the kit's office (its home office).")
+    fulfilment: Literal["on_site", "ship"] | None = Field(default=None, description="on_site: assembled at the office. ship: shipped.")
+    ship_by: date | None = Field(default=None, description="Set the ship-by date by hand. Ship kits only.")
+
+    @field_validator("note")
+    @classmethod
+    def _note_is_not_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("a note is required")
+        return stripped

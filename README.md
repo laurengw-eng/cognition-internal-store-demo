@@ -79,7 +79,7 @@ curl -s -X POST -H "X-User-Email: member@example.com" -H "Content-Type: applicat
 pytest
 ```
 
-Each test uses its own in-memory database. 152 tests in all: the 84 from before, plus the onboarding changes. The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency, the budget ledger with refund on cancel, the onboarding webhook, starter kits (both branches, approval, check-off), the sizes import, and each role's view.
+Each test uses its own in-memory database. 177 tests in all: the 152 from before, plus 25 for the owner's final round of 17 Dec 2026 (the home office, the override that replaces decline, and the ship window with its breakdown). The suite covers the stock limit, the office rule, the flag threshold, the cancel window, tracking emails through the outbox, batch totals and the stale-date flag, the stock sort and KPI roles, and the API basics. Added 17 Dec 2026: webhook idempotency, the budget ledger with refund on cancel, the onboarding webhook, starter kits (both branches, approval, check-off), the sizes import, and each role's view.
 
 | Test file | What it checks |
 |---|---|
@@ -93,7 +93,8 @@ Each test uses its own in-memory database. 152 tests in all: the 84 from before,
 | `test_kpi_sort.py` | KPIs and spend by role; stock board order |
 | `test_webhook_idempotency.py` | Added 17 Dec 2026. Repeated event IDs change nothing; failed events can be retried |
 | `test_ledger.py` | Added 17 Dec 2026. Charges per line, refund on cancel, repeated cancel, month and year spend |
-| `test_onboarding.py` | Added 17 Dec 2026. Onboarding webhook (idempotent, consent off and on), ship-by, on-site and ship branches, approval, decline, check-off, consent withdrawal, start-date change |
+| `test_onboarding.py` | Added 17 Dec 2026. Onboarding webhook (idempotent, consent off and on), home office (and no home office), ship-by, on-site and ship branches, approval, override (no decline), check-off, consent withdrawal, start-date change |
+| `test_ship_window.py` | Added 17 Dec 2026 (final round). The window is processing + restock + transit + buffer; the breakdown on the cart, an order, a too-soon rejection and a kit approval |
 | `test_shipping_business_days.py` | Added 17 Dec 2026. Business days, public holidays of the origin and destination, order ship-by and the country check |
 | `test_sizes_and_roles.py` | Added 17 Dec 2026. Sizes sheet import rules, and what each role can see (member, manager, People team) |
 
@@ -105,10 +106,10 @@ All under `/api`. Roles: **any** means any signed-in user.
 |---|---|---|
 | `GET /products` (`?collection=`) | any | Catalogue. No prices. Conference gear is counts only for members. |
 | `GET /products/{id}` | any | Variants with "N in stock", lead time and substitute when out. Unit cost for the People team only. |
-| `POST /cart` | any | Create a cart from `lines` (`sku`, `quantity`). Stock is not refused here; it shows as a warning. |
-| `GET /cart/{id}` | owner | Read a cart. |
-| `PATCH /cart/{id}` | owner | Replace the cart's lines. |
-| `POST /orders` | any | Place an order. 201 when `placed` or `flagged`. 422 with `status: rejected`, `message` and `reason` otherwise. |
+| `POST /cart` | any | Create a cart from `lines` (`sku`, `quantity`). Stock is not refused here; it shows as a warning. Returns `ship_window`, the window's breakdown. |
+| `GET /cart/{id}` | owner | Read a cart, with `ship_window`. |
+| `PATCH /cart/{id}` | owner | Replace the cart's lines. Returns `ship_window`. |
+| `POST /orders` | any | Place an order. 201 when `placed` or `flagged`, with `ship_window`. 422 with `status: rejected`, `message` and `reason` otherwise; a too-soon date also returns `earliest_date_needed` and `ship_window`. |
 | `GET /orders` (`?all=true`) | any; People team with `all` | The caller's orders. |
 | `GET /orders/{id}` | owner or People team | One order. |
 | `POST /orders/{id}/cancel` | owner or People team | Cancel: free for 5 minutes, then until the cut-off. Writes a reversal for each budget charge. A second cancel returns the order and changes nothing. Outside the window: 409. |
@@ -123,7 +124,7 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `POST /admin/flags/{id}/decide` | People team | `{"decision": "approve" \| "decline", "note": "..."}`. Recorded; no Slack message. |
 | `GET /admin/batch?office=San Francisco` | People team | Office batch from `employees`: counts by item and size (consented only), totals, headcount date, stale flag. Changed 17 Dec 2026; see "Office batch" below. |
 | `GET /me/sizes` | any | The signed-in person's own sizes. Nobody else's row can be requested. |
-| `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `start_date`, `sizes`, `consent`). Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |
+| `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `home_office`, `start_date`, `sizes`, `consent`). `office` is the HR office; `home_office` is the sign-up's answer, and the kit ships there. Blank `home_office`: no kit is drafted and the People team queue is told. Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |
 | `POST /admin/sizes/import` | People team | The sizes sheet as CSV text in the body. Upserts `employees`. STUB: see "Sizes sheet". |
 | `GET /admin/employees` | People team | Every employee row, with names and sizes. |
 | `GET /admin/spend/funding?period=` | People team | Spend split by budget: company-funded (starter kits) and team-funded. The team totals in `GET /admin/spend` are unchanged. |
@@ -132,8 +133,8 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `POST /admin/onboarding/{id}/check-off` | People team | Mark a to-do `appropriately_onboarded` when it has no open kit task and no draft kit. |
 | `GET /admin/tasks?status=` | People team | People team tasks: assemble on site, or ship by a date. |
 | `POST /admin/tasks/{id}/check-off` | People team | Close a task. A kit task also marks its to-do `appropriately_onboarded`. Refused until its kit is approved. |
-| `POST /admin/starter-kits/{id}/approve` | People team | Approve a draft kit: reserve stock, write the ledger charges. |
-| `POST /admin/starter-kits/{id}/decline` | People team | Decline a draft kit and cancel its open tasks. Body `{"note": "..."}`. |
+| `POST /admin/starter-kits/{id}/approve` | People team | Approve a draft kit: reserve stock, write the ledger charges. Returns `ship_window`. |
+| `POST /admin/starter-kits/{id}/override` | People team | Override a draft kit's `office`, `fulfilment` (`on_site` or `ship`) or `ship_by`. Body `{"note": "..."}` is required, plus at least one change. The note and the change are recorded on the order (`overrides`). The kit stays approvable. The People team cannot decline a kit. |
 | `POST /webhooks/warehouse` | warehouse (secret) | Tracking (`type: tracking`) or stock (`type: stock`). Header `X-Warehouse-Secret`. An optional `event_id` makes a repeat return 200 `already_processed` with no further effect. |
 | `GET /healthz` | anyone | Liveness. Not under `/api`. |
 
@@ -149,7 +150,8 @@ Rejections are 422 with a JSON body. Permission failures are 401 (no or unknown 
 
 1. **Consent off.** The employee and the to-do are stored. No sizes are stored and no kit is drafted. The to-do is checked off directly (`POST /api/admin/onboarding/{id}/check-off`).
 2. **Consent on.** The sizes are stored in `employees`, and a starter kit is drafted: one T-shirt and one Hoodie in their sizes, and one Drink bottle. The draft is `draft_pending_approval`. It is not charged and nothing ships until the People team approves it.
-3. **Branch, decided at drafting.** If the office holds the whole kit (`office_stock`), the kit is assembled on site. The People team gets the task "Assemble onboarding kit on site, office X, by <start date>" and a ping. Otherwise the People team gets "Ship kit by <date>". The ship-by date is the start date minus the window in business days: processing (1), then the longer of the restock lead time and transit (5), then a buffer (1). Weekends and public holidays of the origin and the office's country are skipped. The restock lead time is asked of the warehouse API, not stored in the database. If the API has no lead time for a SKU, the kit cannot be approved until it does, and the People team is told why.
+3. **Branch, decided at drafting.** The kit goes to the starter's **home office** from the sign-up, not the HR office. If the home office holds the whole kit (`office_stock`), the kit is assembled on site. The People team gets the task "Assemble onboarding kit on site, office X, by <start date>" and a ping. Otherwise the People team gets "Ship kit by <date>". If the sign-up gives no home office, no kit is drafted: the People team gets a "Confirm home office" task and a queue message, and the kit is drafted when a later event names one.
+   The ship-by date is the start date minus the **ship window** in business days: processing (1) + restock lead time + transit (5) + buffer (1). The restock lead time is the warehouse's figure for the kit's slowest item (0 when it is in stock), added to transit, not compared with it. Weekends and public holidays of the origin and the home office's country are skipped. For example, a 21-day restock gives a 28-business-day window. The restock lead time is asked of the warehouse API, not stored in the database. If the API has no lead time for a SKU, the kit cannot be approved until it does, and the People team is told why. The window's breakdown (`processing_days`, `restock_days`, `transit_days`, `buffer_days`, `total_business_days`) is returned on the cart, the order and the kit.
 4. **Approve.** `POST /api/admin/starter-kits/{id}/approve` reserves stock and writes the ledger charges. The charges are paid from the company budget (`funding = company`) and attributed to the People team. An item that is out of stock blocks approval, with the reason said. No substitutes are offered in phase one.
 5. **Check off.** `POST /api/admin/tasks/{id}/check-off` closes the task and marks the to-do `appropriately_onboarded`.
 
@@ -188,7 +190,7 @@ Added 17 Dec 2026:
 
 ```
 app/routers/people.py     People team: employees, headcount, sheet import, onboarding, kits, tasks
-app/services/onboarding.py  onboarding events, starter kit drafts, approval, decline, check-offs
+app/services/onboarding.py  onboarding events, home office, starter kit drafts, approval, override, check-offs
 app/services/sizes_sheet.py sizes sheet import (STUB source: CSV)
 data/sizes_sheet.csv      sample sizes sheet (replaces data/sample_sizes.csv)
 ```
@@ -260,7 +262,7 @@ Added 17 Dec 2026: the sizes sheet (CSV sample, not Excel), office stock (sample
 - **Warehouse sync schedule.** No scheduler. Run `python -m app.services.warehouse` by hand.
 - **Slack.** Not connected. Flag decisions are recorded without a Slack message, as the brief asks.
 - **Help chat.** Keyword FAQ only. Phase two would let it act on the page.
-- **Shipping.** Ship-by is calculated and stored. No carrier or pick job.
+- **Shipping.** Ship-by is calculated and stored. No carrier or pick job. The ship window is processing + restock + transit + buffer, in business days (final round, 17 Dec 2026).
 - **Photos.** None. `image_url` is empty.
 - **Site analytics.** Sample `site_visits` rows.
 - **Office address.** A placeholder in seed data.

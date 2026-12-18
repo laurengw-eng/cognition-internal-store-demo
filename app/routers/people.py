@@ -20,7 +20,7 @@ from app.db import utcnow
 from app.deps import get_session, get_settings, get_warehouse, require_roles
 from app.errors import ApiError
 from app.models import Employee, OnboardingTodo, Order, PeopleTask, User
-from app.schemas import KitDeclineIn
+from app.schemas import KitOverrideIn
 from app.services import onboarding
 from app.services.batch import build_headcount
 from app.services.sizes_sheet import SheetError, import_sizes_sheet
@@ -144,13 +144,20 @@ def approve_kit(
     return order_out(order, user, settings)
 
 
-@router.post("/starter-kits/{order_id}/decline")
-def decline_kit(
+@router.post("/starter-kits/{order_id}/override")
+def override_kit(
     order_id: int,
-    body: KitDeclineIn,
+    body: KitOverrideIn,
     user: User = Depends(PEOPLE_ONLY),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    warehouse=Depends(get_warehouse),
 ) -> dict:
-    order = onboarding.decline_kit(session, _kit(session, order_id), note=body.note)
+    """Override a draft kit's office, fulfilment or ship-by date, with a required note. The kit stays approvable.
+
+    The People team can override a kit but cannot decline it (first-principles.md section 24, item 2).
+    """
+    order = onboarding.override_kit(
+        session, _kit(session, order_id), user=user, body=body, now=utcnow(), settings=settings, warehouse=warehouse
+    )
     return order_out(order, user, settings)

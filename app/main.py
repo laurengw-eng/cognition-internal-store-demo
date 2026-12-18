@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import JSONResponse as StarletteJSONResponse
 
 from app.config import Settings, load_settings
 from app.db import init_db, make_engine, make_session_factory
@@ -21,6 +22,16 @@ from app.services.warehouse import STUB_LEAD_TIMES, StubWarehouseClient
 
 # The clickable demo pages (plain HTML, CSS and JavaScript). They call /api; see web/README.md.
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+class DemoPages(StaticFiles):
+    """Serves the demo pages, but answers unknown /api and /healthz paths with 404, not 405."""
+
+    async def __call__(self, scope, receive, send):  # type: ignore[override]
+        if scope.get("path", "").startswith(("/api", "/healthz")):
+            await StarletteJSONResponse({"message": "Not found."}, status_code=404)(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
 
 def create_app(database_url: str | None = None, settings: Settings | None = None) -> FastAPI:
@@ -58,7 +69,7 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
         return {"status": "ok"}
 
     # Demo pages at /. Mounted last so every /api and /healthz route above is matched first.
-    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+    app.mount("/", DemoPages(directory=WEB_DIR, html=True), name="web")
 
     return app
 

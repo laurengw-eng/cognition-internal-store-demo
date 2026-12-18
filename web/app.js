@@ -1201,30 +1201,16 @@
               "<h3>" + breaches + "</h3>" +
               '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
               (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +
-              '<div class="field"><label class="label" for="note-' + f.id + '">Note (optional)</label><input id="note-' + f.id + '" type="text" maxlength="500"></div>' +
-              '<div class="btn-row"><button type="button" class="btn" data-decide="approve" data-flag="' + f.id + '">Approve</button>' +
-              '<button type="button" class="btn secondary" data-decide="decline" data-flag="' + f.id + '">Decline</button>' +
-              '<button type="button" class="btn secondary" data-slack="' + f.id + '">Message ' + esc(team) + " manager</button></div></div>"
+              '<div class="btn-row"><button type="button" class="btn secondary" data-slack="' + f.id + '">Slack orderer</button></div></div>'
             );
           }).join("") + "</div>";
-        box.querySelectorAll("[data-decide]").forEach(function (b) {
-          b.addEventListener("click", function () {
-            var id = b.getAttribute("data-flag");
-            var note = byId("note-" + id).value.trim() || null;
-            api("/admin/flags/" + id + "/decide", { method: "POST", body: { decision: b.getAttribute("data-decide"), note: note } }).then(function (d) {
-              if (!d.ok) return toast(messageOf(d));
-              toast("Decision recorded: " + d.data.status + ".");
-              pageAdmin(main);
-            });
-          });
-        });
         box.querySelectorAll("[data-slack]").forEach(function (b) {
           b.addEventListener("click", function () {
             var f = r.data.filter(function (x) { return String(x.id) === b.getAttribute("data-slack"); })[0];
             var team = (f.context && f.context.sender_team) || "the ordering team";
             slackPrepare({
-              title: "Ask the " + team + " manager",
-              to: team + " manager (Slack)",
+              title: "Slack the orderer",
+              to: "The person who ordered (Slack)",
               text: "Hi, order " + f.order_ref + " from your team is over the flag threshold. Could you check with the person who ordered and confirm the purpose and quantity? The People team does not contact the orderer directly."
             });
           });

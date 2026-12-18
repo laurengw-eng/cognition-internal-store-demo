@@ -18,7 +18,7 @@ from app.constants import (
 )
 from app.constants import ORDER_KIND_KIT
 from app.models import Cart, Employee, Flag, OnboardingTodo, Order, PeopleTask, Product, ReconciliationItem, User, Variant
-from app.services.orders import sender_defaults
+from app.services.orders import cart_ship_window, sender_defaults
 from app.services.stock import in_stock_message, stock_state
 
 
@@ -71,7 +71,7 @@ def product_detail(product: Product, user: User, settings: Settings) -> dict[str
     return out
 
 
-def cart_out(cart: Cart) -> dict[str, Any]:
+def cart_out(cart: Cart, settings: Settings) -> dict[str, Any]:
     lines = []
     for line in cart.lines:
         variant = line.variant
@@ -91,6 +91,7 @@ def cart_out(cart: Cart) -> dict[str, Any]:
         "lines": lines,
         "item_count": sum(line["quantity"] for line in lines),
         "can_place": bool(lines) and all(line["warning"] is None for line in lines),
+        "ship_window": cart_ship_window(cart, settings),
     }
 
 
@@ -117,6 +118,7 @@ def order_out(order: Order, user: User, settings: Settings) -> dict[str, Any]:
         "ship_by": order.ship_by.isoformat() if order.ship_by else None,
         "cancel_cutoff": order.cancel_cutoff.isoformat() if order.cancel_cutoff else None,
         "cancel_free_minutes": settings.free_cancel_minutes,
+        "ship_window": order.ship_window,
         "sender": {
             "name": order.sender_name,
             "email": order.sender_email,
@@ -141,8 +143,14 @@ def order_out(order: Order, user: User, settings: Settings) -> dict[str, Any]:
         "purpose_question": order.purpose_question,
         "lines": lines,
     }
+    if order.kind == ORDER_KIND_KIT:
+        office = order.office_for_kit
+        out["fulfilment"] = order.fulfilment
+        out["kit_office"] = office.name if office else None
     if show_cost:
         out["total_cost_cents"] = order.total_cost_cents
+        # The People team's overrides and their notes: the People team only.
+        out["overrides"] = order.override_log or []
     if order.flag is not None:
         out["flag"] = {"id": order.flag.id, "status": order.flag.status}
     return out
@@ -222,6 +230,7 @@ def onboarding_out(todo: OnboardingTodo, open_tasks: int) -> dict[str, Any]:
             "status": kit_order.status,
             "fulfilment": kit_order.fulfilment,
             "ship_by": kit_order.ship_by.isoformat() if kit_order.ship_by else None,
+            "ship_window": kit_order.ship_window,
         }
     return {
         "id": todo.id,

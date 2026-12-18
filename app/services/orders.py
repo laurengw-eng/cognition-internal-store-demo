@@ -2,9 +2,10 @@
 
 Placement checks, in this order (each failure is recorded as a rejected order):
   1. Office rule: only People team users may send to an office address.
-  2. Date needed: not sooner than processing, transit and buffer allow, in business days (owner's answer 1, 17 Dec 2026).
+  2. Date needed: not sooner than the ship window allows, in business days (owner's answer 1, 17 Dec 2026).
   3. Stock: no line may be more than is available ("N in stock").
 Then the order is placed, or flagged when a product total is above the threshold.
+The ship window's breakdown is returned on the order, on a too-soon rejection, and on the cart (first-principles.md section 24).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from app.errors import ApiError
 from app.models import Cart, CartLine, Office, Order, OrderLine, User, Variant
 from app.services import flags, ledger, outbox
 from app.services.business_days import countries_for
-from app.services.shipping import cancel_cutoff_for, earliest_date_needed, ship_by_for
+from app.services.shipping import cancel_cutoff_for, earliest_date_needed, restock_days, ship_by_for, ship_window_breakdown
 from app.services.stock import in_stock_message, release, release_office, reserve
 
 OFFICE_PURPOSE_QUESTION = "What is this for, who is it for, and which event or team needs it?"
@@ -62,6 +63,16 @@ def sender_defaults(user: User) -> dict[str, Any]:
 
 
 # ---- carts -------------------------------------------------------------------------------
+
+
+def cart_ship_window(cart: Cart, settings: Settings) -> dict[str, int]:
+    """The ship window's breakdown for a cart. An item in stock needs no restock (0). An item that is out of stock
+    shows its restock time from the store's copy of the warehouse figure (refreshed from the API), so the cart can
+    say when it could ship. Such a cart cannot be placed until the item is in stock."""
+    restock = restock_days(
+        [0 if in_stock_message(line.variant, line.quantity) is None else line.variant.lead_time_days for line in cart.lines]
+    )
+    return ship_window_breakdown(settings, restock)
 
 
 def resolve_lines(session: Session, lines: list[dict[str, Any]]) -> list[tuple[Variant, int]]:
@@ -109,6 +120,7 @@ def _reject(
     reason: str,
     message: str | None = None,
     purpose_question: str | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     order.status = ORDER_REJECTED
     order.rejection_reason = reason
@@ -119,6 +131,7 @@ def _reject(
         "order_ref": order.ref,
         "message": message or reason,
         "reason": reason,
+        **(extra or {}),
     }
     if purpose_question:
         body["purpose_question"] = purpose_question
@@ -189,7 +202,12 @@ def place_order(
     countries = countries_for(settings.origin_country, recipient.get("country") or settings.origin_country)
     earliest = earliest_date_needed(now.date(), settings, countries)
     if date_needed < earliest:
-        _reject(session, order, reason=f"The date needed is too soon. The earliest is {earliest.isoformat()}.")
+        _reject(
+            session,
+            order,
+            reason=f"The date needed is too soon. The earliest is {earliest.isoformat()}.",
+            extra={"earliest_date_needed": earliest.isoformat(), "ship_window": ship_window_breakdown(settings)},
+        )
 
     # 3. Stock: anything in stock can be ordered; more than is held cannot.
     for variant, qty in per_variant.values():
@@ -209,6 +227,7 @@ def place_order(
     order.placed_at = now
     order.ship_by = ship_by_for(date_needed, settings, countries)
     order.cancel_cutoff = cancel_cutoff_for(order.ship_by)
+    order.ship_window = ship_window_breakdown(settings)  # every line is in stock (check 3), so no restock
 
     quantities: dict[str, int] = {}
     for variant, qty in per_variant.values():
@@ -282,7 +301,7 @@ def cancel_order(session: Session, *, order: Order, user: User, settings: Settin
         )
     for line in order.lines:
         if order.fulfilment == FULFIL_ON_SITE:
-            release_office(session, order.employee.office_id, line.variant.sku, line.quantity)  # on-site kit
+            release_office(session, order.office_for_kit.id, line.variant.sku, line.quantity)  # on-site kit
         else:
             release(line.variant, line.quantity)
     if order.flag is not None and order.flag.status == FLAG_PENDING:

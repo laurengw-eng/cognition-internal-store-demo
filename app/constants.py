@@ -75,6 +75,8 @@ TASK_CANCELLED = "cancelled"
 TASK_ASSEMBLE_ON_SITE = "assemble_kit_on_site"
 TASK_SHIP_KIT = "ship_kit"
 KIT_TASK_KINDS = (TASK_ASSEMBLE_ON_SITE, TASK_SHIP_KIT)
+# The sign-up gave no home office, so no kit can be drafted. The People team queue holds this until a home office arrives.
+TASK_CONFIRM_HOME_OFFICE = "confirm_home_office"
 
 # Starter kit contents. The owner's brief refers to an existing kit definition, but this repository has
 # none, so this list is the build's own. The colours are TO CONFIRM. Sizes come from the onboarding event.

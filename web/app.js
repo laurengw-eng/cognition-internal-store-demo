@@ -1153,12 +1153,12 @@
   // People team admin (managers see KPIs and stock; the People team sees everything)
   function pageAdmin(main) {
     if (!isPeople() && !isManager()) {
-      return renderInto(main, header("People team admin", "People team admin") + errorNotice("This page is for the People team and managers."));
+      return renderInto(main, header("Admin", "Admin") + errorNotice("This page is for the People team and managers."));
     }
     var people = isPeople();
     var periodState = { period: "month" };
     renderInto(main, '<div style="display:flex;flex-direction:column;gap:28px" id="admin-root"><div>' +
-      header("People team admin", "People team admin") + (people ? '<p class="mono" style="margin-top:10px">Cost visible to People team only</p>' : "") + "</div>" +
+      header("Admin", "Admin") + (people ? '<p class="mono" style="margin-top:10px">Cost visible to People team only</p>' : "") + "</div>" +
       '<div id="admin-kpis"></div><div id="admin-flags"></div><div id="admin-stock"></div>' +
       (people ? '<div class="two-col" style="display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start"><div id="admin-spend"></div><div id="admin-batch"></div></div>' : "") +
       "</div>");

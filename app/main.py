@@ -5,6 +5,8 @@ Tables are created at startup. Demo data comes from `python seed.py`.
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,6 +36,29 @@ class DemoPages(StaticFiles):
         await super().__call__(scope, receive, send)
 
 
+def _seed_demo_if_empty(engine, settings: Settings) -> None:
+    """On the hosted demo (DEMO_SEED=1), a fresh database is seeded when the server starts.
+
+    Vercel gives each server instance its own /tmp database, so the demo data is loaded again
+    for every new instance. Off by default, so tests and local runs are unchanged.
+    """
+    if os.environ.get("DEMO_SEED") != "1":
+        return
+    from sqlalchemy import func, select
+
+    from app.models import Product
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from seed import seed_all  # the same demo data as `python seed.py`
+
+    factory = make_session_factory(engine)
+    with factory() as session:
+        if session.scalar(select(func.count(Product.id))):
+            return
+        seed_all(session, settings)
+        session.commit()
+
+
 def create_app(database_url: str | None = None, settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     engine = make_engine(database_url or settings.database_url)
@@ -41,6 +66,7 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         init_db(engine)
+        _seed_demo_if_empty(engine, settings)
         yield
         engine.dispose()
 

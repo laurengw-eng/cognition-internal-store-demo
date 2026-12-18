@@ -442,6 +442,20 @@ p { margin: 0; }
 
 /* ---- Home, v3 layout (design "Cognition merch store: desktop design (v3, Cognition items)", artboard 1. Home).
    Scoped to the Home page (body.home), at the artboard's sizes (1440 by 900). Other pages keep the rules above. */
+/* Geist and Geist Mono (SIL Open Font License, see assets/fonts/LICENSE-Geist.txt), as v3 sets them. */
+@font-face {
+  font-family: "Geist";
+  src: url("assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 .home {
   background: #f7f6f5;
   color: #0a0a0a;
@@ -509,9 +523,10 @@ p { margin: 0; }
   cursor: pointer;
 }
 
-/* The row scrolls sideways (trackpad, shift-wheel, or Tab to a tile) with no bar, as v3 shows it. */
-.home .home-scroll { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; }
-.home .home-scroll::-webkit-scrollbar { display: none; }
+/* The row scrolls sideways when it is too wide: a thin bar, or trackpad, shift-wheel, or Tab to a tile. */
+.home .home-scroll { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #b5b2ae transparent; }
+.home .home-scroll::-webkit-scrollbar { height: 6px; }
+.home .home-scroll::-webkit-scrollbar-thumb { background: #b5b2ae; border-radius: 3px; }
 .home .home-tile {
   flex: 0 0 182px;
   background: #fff;
@@ -535,6 +550,7 @@ p { margin: 0; }
   padding: 12px;
   box-sizing: border-box;
 }
+.home .home-img-name { font-size: 18px; font-weight: 500; line-height: 1.2; text-align: right; }
 .home .home-pill {
   display: inline-flex;
   align-items: center;

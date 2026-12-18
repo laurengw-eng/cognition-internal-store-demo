@@ -241,7 +241,7 @@
       var active = n.href === current;
       return '<a href="' + n.href + '"' + (active ? ' class="active" aria-current="page"' : "") + ">" + esc(n.label) + "</a>";
     }).join("");
-    // Home follows the v3 layout: a wordmark instead of the symbol, and a featured item above the sign-in line.
+    // Home follows the v3 layout: a wordmark instead of the symbol, and only the featured item in the footer.
     var isHome = document.body.getAttribute("data-page") === "home";
     var brand = isHome
       ? '<a class="brand" href="index.html">Cognition <span>Merch</span></a>'
@@ -252,8 +252,10 @@
       '<aside class="sidebar" aria-label="Main navigation">' +
         brand +
         '<nav class="nav" id="nav">' + links + "</nav>" +
-        '<div class="sidebar-foot">' + featured + '<div class="who" id="who"></div>' +
-        '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>" +
+        '<div class="sidebar-foot">' + featured +
+        (isHome ? "" :
+          '<div class="who" id="who"></div>' +
+          '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>") +
         "</div></aside>"
     );
     var main = byId("main");
@@ -274,7 +276,8 @@
         '<a class="cart-link" href="cart.html" aria-label="Cart"><span>' + ICON_CART + '</span><span class="cart-count" id="cart-count">0</span></a>'
       );
     }
-    byId("help-toggle").addEventListener("click", toggleHelp);
+    var helpToggle = byId("help-toggle");
+    if (helpToggle) helpToggle.addEventListener("click", toggleHelp);
     byId("help-close").addEventListener("click", function () { setHelp(false); });
     byId("help-form").addEventListener("submit", function (e) {
       e.preventDefault();
@@ -471,7 +474,7 @@
   function homeTileHtml(p) {
     return (
       '<a class="home-tile" href="product.html?id=' + p.id + '">' +
-      '<div class="home-img"><span class="home-pill">' + esc(stockText(p)) + "</span></div>" +
+      '<div class="home-img"><span class="home-pill">' + esc(stockText(p)) + '</span><span class="home-img-name">' + esc(p.name) + "</span></div>" +
       "<b>" + esc(p.name) + "</b>" +
       '<span class="home-mono">' + esc(homeDescriptor(p)) + "</span></a>"
     );

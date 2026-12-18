@@ -563,3 +563,8 @@ p { margin: 0; }
   color: #0a0a0a;
   white-space: nowrap;
 }
+
+/* Demo sign-in: role buttons and the passcode on the verification page. */
+.role-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.passcode { font-size: 26px; font-weight: 600; letter-spacing: 0.04em; margin: 8px 0 12px; }
+

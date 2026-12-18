@@ -534,6 +534,26 @@
     });
   }
 
+  // Size pre-fill. Our assumption, not measured data: a histogram of the sizes in a population of mostly
+  // engineers, who skew smaller. M and L carry most of an order, S and XL a few, XS and XXL the fewest.
+  var SIZE_HISTOGRAM = { XS: 0.05, S: 0.15, M: 0.30, L: 0.27, XL: 0.18, XXL: 0.05 };
+
+  // Spreads a quantity over the sizes in stock, by the histogram. Largest remainder, so the parts add up to the total.
+  function spreadQuantity(total, variants) {
+    var open = variants.filter(function (v) { return v.available > 0 && SIZE_HISTOGRAM[v.size] !== undefined; });
+    var weight = open.reduce(function (s, v) { return s + SIZE_HISTOGRAM[v.size]; }, 0);
+    var out = {};
+    if (!open.length || total < 2) return out;
+    var parts = open.map(function (v) {
+      var exact = total * SIZE_HISTOGRAM[v.size] / weight;
+      return { v: v, n: Math.floor(exact), rest: exact - Math.floor(exact) };
+    });
+    var left = total - parts.reduce(function (s, p) { return s + p.n; }, 0);
+    parts.slice().sort(function (a, b) { return b.rest - a.rest; }).slice(0, left).forEach(function (p) { p.n += 1; });
+    parts.forEach(function (p) { out[p.v.sku] = Math.min(p.n, Math.max(p.v.available, 0)); });
+    return out;
+  }
+
   function pageProduct(main) {
     var params = new URLSearchParams(location.search);
     return loadCatalogue().then(function (cat) {
@@ -546,6 +566,7 @@
       })[0];
       var colour = firstInStock !== undefined ? firstInStock : colours[0];
       var qtys = {};
+      var shortNote = "";
 
       function rowStatus(v, q) {
         if (v.available <= 0) {
@@ -576,7 +597,10 @@
         var totalLine = byId("basket-total");
         if (totalLine) totalLine.textContent = "Total: " + total + " item" + (total === 1 ? "" : "s");
         var warn = byId("basket-warn");
-        if (warn) warn.classList.toggle("hidden", !anyOver);
+        if (warn) {
+          warn.textContent = anyOver ? "Some sizes are above what is in stock. Lower the quantity to add them." : shortNote;
+          warn.classList.toggle("hidden", !anyOver && !shortNote);
+        }
       }
 
       function draw() {
@@ -585,7 +609,7 @@
           var q = qtys[v.sku] || 0;
           var out = v.available <= 0;
           return (
-            "<tr><td>" + esc(v.size || "One size") + '</td><td class="qty"><input type="number" min="0" step="1" data-sku="' + esc(v.sku) + '" value="' + (out ? 0 : q) + '"' +
+            "<tr><td>" + esc(v.size || "One size") + '</td><td class="qty"><input type="number" min="0" step="1" placeholder="0" data-sku="' + esc(v.sku) + '" value="' + (out || !q ? "" : q) + '"' +
             (out ? " disabled" : "") + ' aria-label="Quantity of ' + esc((v.colour || "") + " " + (v.size || "")) + '"></td><td id="row-' + esc(v.sku) + '">' + rowStatus(v, q) + "</td></tr>"
           );
         }).join("");
@@ -615,6 +639,10 @@
             '<div style="display:flex;flex-direction:column;gap:10px"><p class="eyebrow">' + esc(sku) + "</p><h1>" + esc(p.name) + "</h1>" +
             '<p class="serif">' + esc(p.description || "") + "</p></div>" +
             (colours.length > 1 || colours[0] ? '<p class="label">Colour</p><div class="swatches">' + colourPills + "</div>" : "") +
+            '<div class="field" style="max-width:260px"><label class="label" for="total-qty">Quantity, any size</label>' +
+            '<input class="input" id="total-qty" type="number" min="0" step="1" placeholder="0" value="' +
+            (variants.reduce(function (s, v) { return s + (qtys[v.sku] || 0); }, 0) || "") + '">' +
+            '<span class="hint">Two or more fill the sizes in for you. Change any size to set it yourself.</span></div>' +
             '<p class="label">Size breakdown · choose quantities</p>' +
             '<table class="size-table"><tbody>' + rows + "</tbody></table>" +
             '<p class="small" id="basket-total"></p>' +
@@ -629,12 +657,39 @@
             draw();
           });
         });
-        main.querySelectorAll("input[data-sku]").forEach(function (input) {
+        var sizeInputs = main.querySelectorAll("input[data-sku]");
+        var totalField = byId("total-qty");
+        var oneSize = variants.length === 1 && variants[0].size === "One size";
+        function sumSizes() { return variants.reduce(function (s, v) { return s + (qtys[v.sku] || 0); }, 0); }
+        function showSizes() {
+          sizeInputs.forEach(function (input) {
+            if (!input.disabled) input.value = qtys[input.getAttribute("data-sku")] || "";
+          });
+        }
+        sizeInputs.forEach(function (input) {
           input.addEventListener("input", function () {
             var q = parseInt(input.value, 10);
             qtys[input.getAttribute("data-sku")] = isNaN(q) || q < 0 ? 0 : q;
+            shortNote = "";
+            totalField.value = sumSizes() || "";
             paint();
           });
+        });
+        // A quantity of two or more spreads over the sizes in stock by the histogram; one is left for the sizes to set.
+        totalField.addEventListener("input", function () {
+          var n = parseInt(totalField.value, 10);
+          n = isNaN(n) || n < 0 ? 0 : n;
+          variants.forEach(function (v) { qtys[v.sku] = 0; });
+          if (oneSize) {
+            if (n > 0) qtys[variants[0].sku] = Math.min(n, Math.max(variants[0].available, 0));
+          } else if (n >= 2) {
+            var filled = spreadQuantity(n, variants);
+            Object.keys(filled).forEach(function (sku) { qtys[sku] = filled[sku]; });
+          }
+          var got = sumSizes();
+          shortNote = !oneSize && n >= 2 && got < n ? "Only " + got + " of " + n + " fit the sizes in stock." : "";
+          showSizes();
+          paint();
         });
         byId("add-basket").addEventListener("click", function () {
           var lines = Object.keys(qtys).filter(function (s) { return qtys[s] > 0; }).map(function (s) {
@@ -1344,7 +1399,7 @@
     }
   }
 
-  // Sign-in (mock: the email must be a demo account; any six digits pass the second step)
+  // Sign-in (mock: the email must be a demo account; the passcode is 000000)
   function pageSignin() {
     var main = byId("main");
     var pending = load("pending");
@@ -1356,11 +1411,13 @@
         '<form id="signin-form" class="form" style="max-width:none" novalidate>' +
         field("si-email", "Work email", "", "email", ' autocomplete="username" placeholder="you@company.com"') +
         '<p class="small muted" role="alert" id="si-error">' + esc(error || "") + "</p>" +
-        '<button class="btn" type="submit">Continue</button></form>' +
-        '<p class="small muted">Demo accounts: <button type="button" class="chip" data-demo="member@example.com">member@example.com</button> ' +
-        '<button type="button" class="chip" data-demo="manager@example.com">manager@example.com</button> ' +
-        '<button type="button" class="chip" data-demo="people@example.com">people@example.com</button></p>' +
-        '<p class="small muted">Demo only. Sign-in is a mock: the second step does not check a real code.</p></div></div>';
+        '<button class="btn" type="submit">Log in</button></form>' +
+        '<p class="small muted">Demo accounts. Pick a role to fill in its email:</p>' +
+        '<div class="role-row">' +
+        '<button type="button" class="btn secondary" data-demo="people@example.com">People team</button>' +
+        '<button type="button" class="btn secondary" data-demo="manager@example.com">Team manager</button>' +
+        '<button type="button" class="btn secondary" data-demo="member@example.com">Employee</button></div>' +
+        '<p class="small muted">Demo only. Sign-in is a mock: the second step checks the passcode shown on the next page.</p></div></div>';
       main.querySelectorAll("[data-demo]").forEach(function (b) {
         b.addEventListener("click", function () { byId("si-email").value = b.getAttribute("data-demo"); });
       });
@@ -1383,19 +1440,20 @@
       main.innerHTML =
         '<div class="signin-wrap"><div class="signin-card">' +
         '<img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22">' +
-        "<h2>Check your device</h2>" +
-        '<p class="serif">Enter the six-digit code from your authenticator app for ' + esc(name) + ".</p>" +
+        "<h2>Verification Page</h2>" +
+        '<p class="passcode">The passcode is 000000</p>' +
+        '<p class="serif">Enter the passcode to continue as ' + esc(name) + ".</p>" +
         '<form id="code-form" class="form" style="max-width:none" novalidate>' +
         field("si-code", "Six-digit code", "", "text", ' inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"') +
         '<p class="small muted" role="alert" id="code-error"></p>' +
         '<button class="btn" type="submit">Verify and continue</button></form>' +
         '<p class="small muted"><button type="button" class="chip" id="code-back">Use another email</button></p>' +
-        '<p class="small muted">Demo only: any six digits are accepted and no code is checked.</p></div></div>';
+        '<p class="small muted">Demo only: the passcode is 000000.</p></div></div>';
       byId("code-back").addEventListener("click", function () { forget("pending"); emailStep(""); });
       byId("code-form").addEventListener("submit", function (e) {
         e.preventDefault();
         var code = byId("si-code").value.trim();
-        if (!/^\d{6}$/.test(code)) return (byId("code-error").textContent = "Enter the six digits shown in your app.");
+        if (code !== "000000") return (byId("code-error").textContent = "That passcode is not right. It is 000000.");
         setEmail(email);
         forget("pending");
         location.href = "index.html";

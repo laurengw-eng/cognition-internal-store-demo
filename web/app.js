@@ -241,12 +241,18 @@
       var active = n.href === current;
       return '<a href="' + n.href + '"' + (active ? ' class="active" aria-current="page"' : "") + ">" + esc(n.label) + "</a>";
     }).join("");
+    // Home follows the v3 layout: a wordmark instead of the symbol, and a featured item above the sign-in line.
+    var isHome = document.body.getAttribute("data-page") === "home";
+    var brand = isHome
+      ? '<a class="brand" href="index.html">Cognition <span>Merch</span></a>'
+      : '<a href="index.html" aria-label="Cognition home"><img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22"></a>';
+    var featured = isHome ? '<div class="featured" id="featured"></div>' : "";
     app.insertAdjacentHTML(
       "afterbegin",
       '<aside class="sidebar" aria-label="Main navigation">' +
-        '<a href="index.html" aria-label="Cognition home"><img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22"></a>' +
+        brand +
         '<nav class="nav" id="nav">' + links + "</nav>" +
-        '<div class="sidebar-foot"><div class="who" id="who"></div>' +
+        '<div class="sidebar-foot">' + featured + '<div class="who" id="who"></div>' +
         '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>" +
         "</div></aside>"
     );
@@ -261,10 +267,13 @@
         '<form class="help-form" id="help-form"><input class="input" id="help-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
         "</aside>"
     );
-    app.insertAdjacentHTML(
-      "beforeend",
-      '<a class="cart-link" href="cart.html" aria-label="Cart"><span>' + ICON_CART + '</span><span class="cart-count" id="cart-count">0</span></a>'
-    );
+    // Home shows its own Basket button in the page heading instead of the floating cart icon.
+    if (!isHome) {
+      app.insertAdjacentHTML(
+        "beforeend",
+        '<a class="cart-link" href="cart.html" aria-label="Cart"><span>' + ICON_CART + '</span><span class="cart-count" id="cart-count">0</span></a>'
+      );
+    }
     byId("help-toggle").addEventListener("click", toggleHelp);
     byId("help-close").addEventListener("click", function () { setHelp(false); });
     byId("help-form").addEventListener("submit", function (e) {
@@ -436,38 +445,74 @@
 
   // ---- pages -----------------------------------------------------------------------------------
 
+  // Home follows the v3 layout (design "Cognition merch store: desktop design (v3, Cognition items)", artboard 1. Home).
+  // The kits, the shop order and the "Match it" copy are v3's own. Kit buttons say what they would do; nothing is added.
+  var HOME_KITS = [
+    { name: "Conference kit", items: "Hoodie x 40, Crew neck x 60, Devin otter plush x 20, Drink bottle x 40", last: "Last ordered Nov 2026" },
+    { name: "Campus recruiting kit", items: "T-shirt x 120, Denim hat x 60", last: "Last ordered Oct 2026" },
+    { name: "New starter kit", items: "T-shirt x 1, Hoodie x 1, Drink bottle x 1", last: "Last ordered Dec 2026" }
+  ];
+  var HOME_SHOP_ORDER = ["devin-otter-plush", "hoodie", "crew-neck", "t-shirt", "denim-hat", "drink-bottle"];
+  var HOME_FEATURED = { slug: "devin-otter-plush", name: "Devin otter plush" };
+  var HOME_MATCH = [
+    { title: "Start a conference kit", text: "Hoodie, crew neck, otter and bottle in one order, for a team that goes to events." },
+    { title: "Pair the denim hat with the hoodie", text: "The two most-requested pieces for campus days." },
+    { title: "Gift the otter", text: "The Devin otter plush is the easiest customer gift to send with a note." }
+  ];
+
+  // The mono line under a product: its first variant's colour (or size), then its SKU without the size.
+  function homeDescriptor(p) {
+    var v = (p.variants || [])[0];
+    if (!v) return "";
+    var code = p.size_kind === "apparel" ? v.sku.replace(/-[^-]+$/, "") : v.sku;
+    return (v.colour || v.size) + " · " + code;
+  }
+
+  function homeTileHtml(p) {
+    return (
+      '<a class="home-tile" href="product.html?id=' + p.id + '">' +
+      '<div class="home-img"><span class="home-pill">' + esc(stockText(p)) + "</span></div>" +
+      "<b>" + esc(p.name) + "</b>" +
+      '<span class="home-mono">' + esc(homeDescriptor(p)) + "</span></a>"
+    );
+  }
+
   function pageHome(main) {
-    return Promise.all([api("/orders"), loadCatalogue()]).then(function (res) {
-      var products = state.catalogue ? state.catalogue.products : [];
-      var orders = res[0].ok ? res[0].data : [];
-      var again = orders.filter(function (o) {
-        return o.lines && o.lines.length && o.status !== "rejected" && o.status !== "cancelled";
-      });
-      var cards = again.slice(0, 3).map(function (o) {
-        var items = o.lines.map(function (l) { return l.quantity + " × " + l.product + " (" + (l.colour || l.size) + ")"; });
+    return loadCatalogue().then(function (cat) {
+      var rank = function (p) { var i = HOME_SHOP_ORDER.indexOf(p.slug); return i < 0 ? HOME_SHOP_ORDER.length : i; };
+      var shop = cat.products.slice().sort(function (a, b) { return rank(a) - rank(b); });
+      var featured = cat.bySlug[HOME_FEATURED.slug];
+      var featuredEl = byId("featured");
+      if (featuredEl) {
+        featuredEl.innerHTML =
+          '<span class="home-mono">FEATURED</span>' +
+          (featured ? '<a href="product.html?id=' + featured.id + '">' + esc(HOME_FEATURED.name) + "</a>" : esc(HOME_FEATURED.name));
+      }
+      var kits = HOME_KITS.map(function (kit, i) {
         return (
-          '<div class="card"><p class="eyebrow">Order ' + esc(o.ref) + "</p>" +
-          '<h3>' + esc(o.lines.length === 1 ? o.lines[0].product : o.lines.length + " items") + "</h3>" +
-          '<p class="serif small">' + esc(items.join(", ")) + "</p>" +
-          '<p class="mono">Placed ' + esc(fmtTime(o.placed_at) || "not placed yet") + "</p>" +
-          '<button type="button" class="btn" data-reorder="' + o.id + '">Order again</button></div>'
+          '<div class="home-card home-kit">' +
+          '<b class="home-card-title">' + esc(kit.name) + "</b>" +
+          '<span class="home-card-text">' + esc(kit.items) + "</span>" +
+          '<span class="home-mono">' + esc(kit.last) + "</span>" +
+          '<button type="button" class="home-order" data-kit="' + i + '">Order again</button></div>'
         );
       });
-      var order =
-        '<div><p class="eyebrow">Order again</p></div>' +
-        (cards.length ? '<div class="kit-row">' + cards.join("") + "</div>" : '<p class="empty">No previous orders yet. Pick something from the shop below.</p>');
-      var shop =
-        '<div><p class="eyebrow" style="margin-bottom:12px">Shop</p></div>' +
-        '<div class="grid-tiles three">' + products.map(tileHtml).join("") + "</div>";
-      renderInto(main, '<div style="display:flex;flex-direction:column;gap:28px">' + header("Home", "Cognition merch") + order + shop + "</div>");
-      main.querySelectorAll("[data-reorder]").forEach(function (button) {
+      var match = HOME_MATCH.map(function (m) {
+        return '<div class="home-card"><b class="home-card-title">' + esc(m.title) + '</b><span class="home-card-text">' + esc(m.text) + "</span></div>";
+      });
+      renderInto(
+        main,
+        '<div class="home-head"><h1>Merch for the team, ordered in a few clicks.</h1>' +
+          '<a class="home-basket" href="cart.html">Basket (<span id="cart-count">0</span>)</a></div>' +
+          '<section class="home-section"><span class="home-mono home-label">ORDER AGAIN</span><div class="home-row">' + kits.join("") + "</div></section>" +
+          '<section class="home-section"><span class="home-mono home-label">SHOP COGNITION MERCH</span><div class="home-scroll">' + shop.map(homeTileHtml).join("") + "</div></section>" +
+          '<section class="home-section home-match"><span class="home-mono home-label">MATCH IT, FOR FUN</span><div class="home-row">' + match.join("") + "</div></section>"
+      );
+      refreshCart();
+      main.querySelectorAll("[data-kit]").forEach(function (button) {
         button.addEventListener("click", function () {
-          var order = again.filter(function (o) { return String(o.id) === button.getAttribute("data-reorder"); })[0];
-          var lines = order.lines.map(function (l) { return { sku: l.sku, quantity: l.quantity }; });
-          addToCart(lines).then(function (r) {
-            if (!r.ok) return toast(r.message);
-            location.href = "cart.html";
-          });
+          var kit = HOME_KITS[Number(button.getAttribute("data-kit"))];
+          connectedOnly(kit.name, "Order again would add " + kit.name.toLowerCase() + " (" + kit.items + ") to your basket in your sizes.");
         });
       });
     });

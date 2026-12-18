@@ -24,6 +24,25 @@ def test_catalogue_has_six_products_and_no_prices_for_members(client):
     assert sorted(v["colour"] for v in detail["variants"] if v["size"] == "M") == ["Black", "Grey"]
 
 
+def test_home_shop_lines_match_design_v3(client):
+    # Home shows each product's first variant as "colour (or size) · SKU without the size" (design v3, 1. Home).
+    listed = client.get("/api/products", headers=H(MEMBER)).json()
+    lines = {}
+    for p in listed:
+        detail = client.get(f"/api/products/{p['id']}", headers=H(MEMBER)).json()
+        first = detail["variants"][0]
+        code = first["sku"].rsplit("-", 1)[0] if detail["size_kind"] == "apparel" else first["sku"]
+        lines[p["name"]] = f"{first['colour'] or first['size']} · {code}"
+    assert lines == {
+        "Devin otter plush": "One size · CG-OTTER-01",
+        "Hoodie": "Grey · CG-HOOD-GRY",
+        "Crew neck": "Black · CG-CREW-BLK",
+        "T-shirt": "Black · CG-TEE-BLK",
+        "Denim hat": "Washed denim · CG-HAT-DNM",
+        "Drink bottle": "Steel · CG-BTL-STL",
+    }
+
+
 def test_people_team_sees_unit_cost(client):
     products = client.get("/api/products", headers=H(PEOPLE)).json()
     hoodie = next(p for p in products if p["name"] == "Hoodie")

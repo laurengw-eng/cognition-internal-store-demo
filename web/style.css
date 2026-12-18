@@ -439,3 +439,111 @@ p { margin: 0; }
 .bubble-row { display: flex; gap: 8px; align-items: flex-start; }
 .flag-bot { width: 64px; height: auto; display: block; margin-bottom: 8px; }
 
+
+/* ---- Home, v3 layout (design "Cognition merch store: desktop design (v3, Cognition items)", artboard 1. Home).
+   Scoped to the Home page (body.home), at the artboard's sizes (1440 by 900). Other pages keep the rules above. */
+.home {
+  background: #f7f6f5;
+  color: #0a0a0a;
+  font-family: Geist, system-ui, sans-serif;
+  font-size: 15px;
+}
+.home .sidebar { width: 240px; padding: 28px 0; gap: 4px; background: #f7f6f5; border-right-color: #dcdad7; }
+.home .brand { padding: 0 28px 24px; font-size: 17px; font-weight: 600; text-decoration: none; color: #0a0a0a; }
+.home .brand span { font-weight: 400; color: #6b6b6b; }
+.home .nav a { font-size: 15px; line-height: normal; padding: 10px 28px; border-left: 0; color: #0a0a0a; }
+.home .nav a:hover { text-decoration: none; }
+.home .nav a.active { background: #ebe9e6; font-weight: 600; border-left: 0; color: #0a0a0a; }
+.home .sidebar-foot { gap: 12px; padding: 16px 28px 0; border-top: 1px solid #dcdad7; }
+.home .featured { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.home .featured a { font-size: 15px; font-weight: 500; color: #0a0a0a; text-decoration: none; }
+.home .featured a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.home .help-toggle { font-size: 15px; padding: 0; }
+.home .help-toggle svg { width: 18px; height: 18px; }
+
+.home .main { padding: 40px 48px 24px; gap: 32px; min-height: 100vh; }
+.home .home-head { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.home h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.02em; font-weight: 500; }
+.home .home-basket {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 4px;
+  background: #0a0a0a;
+  color: #fff;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.home .home-section { display: flex; flex-direction: column; gap: 14px; }
+.home .home-match { margin-top: auto; }
+.home .home-mono { font-family: "Geist Mono", ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: 0.02em; color: #6b6b6b; }
+.home .home-label { display: block; }
+
+.home .home-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.home .home-card {
+  flex: 1 1 300px;
+  background: #fff;
+  border: 1px solid #dcdad7;
+  border-radius: 6px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home .home-card-title { font-size: 18px; font-weight: 500; }
+.home .home-card-text { font-size: 15px; line-height: 1.5; color: #3d3d3d; }
+.home .home-match .home-card-title { font-size: 16px; }
+.home .home-order {
+  margin-top: auto;
+  height: 44px;
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: #0a0a0a;
+  color: #fff;
+  font: 14px Geist, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+/* The row scrolls sideways (trackpad, shift-wheel, or Tab to a tile) with no bar, as v3 shows it. */
+.home .home-scroll { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; }
+.home .home-scroll::-webkit-scrollbar { display: none; }
+.home .home-tile {
+  flex: 0 0 182px;
+  background: #fff;
+  border: 1px solid #dcdad7;
+  border-radius: 6px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-decoration: none;
+  color: #0a0a0a;
+}
+.home .home-tile b { font-size: 16px; font-weight: 500; }
+.home .home-tile:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.home .home-img {
+  height: 170px;
+  border-radius: 4px;
+  background: #ebe9e6;
+  display: flex;
+  align-items: flex-end;
+  padding: 12px;
+  box-sizing: border-box;
+}
+.home .home-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-family: "Geist Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  background: #fff;
+  color: #0a0a0a;
+  white-space: nowrap;
+}

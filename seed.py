@@ -99,7 +99,7 @@ PRODUCTS: list[dict] = [
         "collections": ["home", "conference", "recruiting", "marketing"],
         "variants": _apparel(
             "HOOD",
-            [("Black", "BLK"), ("Grey", "GRY")],
+            [("Grey", "GRY"), ("Black", "BLK")],
             cost=3800,
             overrides={"CG-HOOD-GRY-M": 50, "CG-HOOD-BLK-XL": 0, "CG-HOOD-GRY-XL": 0},
         ),
@@ -124,7 +124,7 @@ PRODUCTS: list[dict] = [
         "size_kind": "one_size",
         "collections": ["recruiting", "accessories"],
         "variants": [
-            _one_size("CG-HAT-DNM", "Denim", 80, 1200),
+            _one_size("CG-HAT-DNM", "Washed denim", 80, 1200),
             _one_size("CG-HAT-BLK", "Black", 80, 1200),
             _one_size("CG-HAT-LDN", "Light denim", 80, 1200),
         ],

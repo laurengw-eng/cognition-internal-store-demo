@@ -10,6 +10,21 @@ This is a demo, built and iterated on for my portfolio. It shows the thinking be
 
 No Stripe checkout is built. Orders go to team budgets, not cards.
 
+## Clickable demo (web/)
+
+The pages in `web/` are plain HTML, CSS and JavaScript with no build step. FastAPI serves them at `/` (the one change in `app/main.py`), and they call the same `/api` endpoints as the curl examples above. Backend and pages deploy as one project.
+
+- Open `/`, then sign in on the mock sign-in page with `member@example.com`, `manager@example.com` or `people@example.com`. The second step accepts any six digits; nothing is checked.
+- Every feature is clickable: the shop and its collections, the product page with stock messages, the five checkout steps (the office warning, the date calendar with the delivery window), orders and the order page, the help chat with its escalation button, Customer gifting (Kit 1 to 3), the People team admin (KPIs, flags, stock, the spend toggle, the office batch).
+- Anything that would connect to Slack, the vendor or the headcount sheet opens a popup that says what the connected version would do. Nothing is sent.
+- Demo data resets on each deploy. The start command is:
+
+```bash
+python seed.py --reset && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+Added for the demo: `GET /api/cart/{id}/window` (read-only). It gives the delivery window breakdown the checkout shows (processing, restock, transit, buffer, total business days) and the same earliest date that placing an order enforces.
+
 ## Stack
 
 Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, SQLite, pytest. Exact versions are in `requirements.txt`.

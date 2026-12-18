@@ -1,0 +1,1425 @@
+/* Cognition internal merch store, clickable demo.
+ *
+ * Plain JavaScript, no build step. Every page calls the existing /api endpoints with the
+ * X-User-Email header (the demo sign-in). The rules (stock, the office rule, the window, flags,
+ * cancellation) are decided by the backend; this file only shows what the API returns, and
+ * blocks obvious mistakes early (for example, a quantity above what is in stock).
+ *
+ * Interactive things that would connect to another system (Slack, the vendor, the headcount
+ * sheet) open a popup that says what the connected version would do. Nothing is sent.
+ */
+(function () {
+  "use strict";
+
+  var EMAIL_KEY = "merch.email";
+  var PENDING_KEY = "merch.pending";
+  var CART_PREFIX = "merch.cart.";
+  var CANCEL_MINUTES_FALLBACK = 5;
+
+  var NAV = [
+    { href: "index.html", label: "Home" },
+    { href: "conference.html", label: "Conference" },
+    { href: "recruiting.html", label: "Recruiting" },
+    { href: "marketing.html", label: "Marketing" },
+    { href: "general.html", label: "General" },
+    { href: "gifting.html", label: "Customer gifting" },
+    { href: "accessories.html", label: "Accessories" },
+    { href: "orders.html", label: "Orders" },
+    { href: "help.html", label: "Help" }
+  ];
+
+  var ICON_CART =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M3 4h2.2l2.1 11h10.4l2-8H6.4"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>';
+  var ICON_BIN =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">' +
+    '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+  var ICON_HELP =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M3 5.5h18v11H10l-5 4v-4H3z"/></svg>';
+
+  var COLLECTION_TITLES = {
+    conference: "Conference",
+    recruiting: "Recruiting",
+    marketing: "Marketing",
+    general: "General",
+    accessories: "Accessories"
+  };
+
+  var LOCATION_LABELS = { office: "Office", home: "Home", event: "Event or venue", other: "Other" };
+
+  var COUNTRIES = [
+    ["", "United States (default)"],
+    ["US", "United States"],
+    ["GB", "United Kingdom"],
+    ["AU", "Australia"],
+    ["KR", "South Korea"],
+    ["NZ", "New Zealand"],
+    ["CA", "Canada"],
+    ["DE", "Germany"],
+    ["FR", "France"],
+    ["JP", "Japan"],
+    ["IN", "India"],
+    ["SG", "Singapore"]
+  ];
+
+  var STATUS_LABELS = {
+    placed: "Placed",
+    flagged: "Placed, checked by People team",
+    shipped: "Shipped",
+    cancelled: "Cancelled",
+    rejected: "Not placed",
+    draft_pending_approval: "Draft, pending approval"
+  };
+
+  var STOCK_LABELS = { in_stock: "In stock", low_stock: "Low stock", out_of_stock: "Out of stock" };
+
+  var SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
+
+  var state = { me: null, catalogue: null, cartKnown: false };
+
+  // ---- small helpers ------------------------------------------------------------------------
+
+  function esc(value) {
+    return String(value === null || value === undefined ? "" : value).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function byId(id) { return document.getElementById(id); }
+
+  function getEmail() { return localStorage.getItem(EMAIL_KEY) || ""; }
+  function setEmail(email) { localStorage.setItem(EMAIL_KEY, email); }
+  function clearEmail() { localStorage.removeItem(EMAIL_KEY); }
+
+  function store(key, value) { sessionStorage.setItem("merch." + key, JSON.stringify(value)); }
+  function load(key) {
+    try { return JSON.parse(sessionStorage.getItem("merch." + key)); } catch (e) { return null; }
+  }
+  function forget(key) { sessionStorage.removeItem("merch." + key); }
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function isoDay(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function parseDay(iso) {
+    var p = String(iso).split("-");
+    return new Date(+p[0], +p[1] - 1, +p[2]);
+  }
+  function fmtDay(iso) {
+    if (!iso) return "not set";
+    return parseDay(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  }
+  function fmtMonth(d) { return d.toLocaleDateString("en-US", { month: "long", year: "numeric" }); }
+  function toDate(ts) {
+    if (!ts) return null;
+    return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(ts) ? ts : ts + "Z");
+  }
+  function fmtTime(ts) {
+    var d = toDate(ts);
+    return d ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  }
+
+  function api(path, options) {
+    options = options || {};
+    var headers = { Accept: "application/json" };
+    var email = getEmail();
+    if (email) headers["X-User-Email"] = email;
+    var init = { method: options.method || "GET", headers: headers };
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(options.body);
+    }
+    return fetch("/api" + path, init)
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { data = { message: text }; }
+          return { ok: res.ok, status: res.status, data: data };
+        });
+      })
+      .catch(function () {
+        return { ok: false, status: 0, data: { message: "The store is not reachable right now. Try again." } };
+      });
+  }
+
+  function messageOf(result) {
+    var d = result && result.data;
+    if (!d) return "Something went wrong.";
+    if (typeof d.message === "string") return d.message;
+    if (typeof d.detail === "string") return d.detail;
+    if (Array.isArray(d.detail) && d.detail.length) {
+      return d.detail.map(function (x) { return x.msg; }).join(" ");
+    }
+    return "Something went wrong (" + result.status + ").";
+  }
+
+  function isPeople() { return !!state.me && state.me.role === "people_team"; }
+  function isManager() { return !!state.me && state.me.role === "manager"; }
+  function roleLabel(role) {
+    return { member: "Member", manager: "Manager", people_team: "People team" }[role] || role;
+  }
+
+  function toast(message) {
+    var old = document.querySelector(".toast");
+    if (old) old.remove();
+    var el = document.createElement("div");
+    el.className = "toast";
+    el.setAttribute("role", "status");
+    el.textContent = message;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 3800);
+  }
+
+  function popup(title, eyebrow, body, buttons) {
+    var scrim = document.createElement("div");
+    scrim.className = "popup-scrim";
+    scrim.innerHTML =
+      '<div class="popup" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
+      '<p class="eyebrow">' + esc(eyebrow) + "</p>" +
+      "<h2>" + esc(title) + "</h2>" + body +
+      '<div class="btn-row" data-buttons></div></div>';
+    document.body.appendChild(scrim);
+    var row = scrim.querySelector("[data-buttons]");
+    var close = function () { scrim.remove(); };
+    (buttons || []).forEach(function (b) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn" + (b.secondary ? " secondary" : "");
+      btn.textContent = b.label;
+      btn.addEventListener("click", function () {
+        if (b.onClick) b.onClick(scrim, close);
+        else close();
+      });
+      row.appendChild(btn);
+    });
+    if (!buttons || !buttons.length) {
+      var ok = document.createElement("button");
+      ok.type = "button";
+      ok.className = "btn secondary";
+      ok.textContent = "Close";
+      ok.addEventListener("click", close);
+      row.appendChild(ok);
+    }
+    scrim.addEventListener("click", function (e) { if (e.target === scrim) close(); });
+    var first = scrim.querySelector("button");
+    if (first) first.focus();
+    return { el: scrim, close: close };
+  }
+
+  // Slack: prepares a message and never sends it.
+  function slackPrepare(options) {
+    var body =
+      '<label class="field"><span class="label">To</span><input class="input" readonly value="' + esc(options.to) + '"></label>' +
+      '<label class="field"><span class="label">Message, ready to edit</span>' +
+      '<textarea id="slack-text">' + esc(options.text) + "</textarea></label>" +
+      '<p class="note">Nothing is sent. In the connected version this opens a Slack direct message to ' +
+      esc(options.to) + " with this text ready. It is sent only when the person confirms the recipient and the wording.</p>";
+    popup(options.title, "Slack · prepared, not sent", body, [
+      {
+        label: "Copy message",
+        onClick: function () {
+          var text = byId("slack-text").value;
+          if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+          toast("Copied. Nothing was sent.");
+        }
+      },
+      { label: "Close", secondary: true }
+    ]);
+  }
+
+  // Connected-only actions: say what they would do, do nothing.
+  function connectedOnly(title, text) {
+    popup(title, "Demo · not connected", '<p class="note">' + esc(text) + " Nothing is sent or changed in this demo.</p>", []);
+  }
+
+  // ---- shell ---------------------------------------------------------------------------------
+
+  function buildShell() {
+    var app = byId("app");
+    if (!app) return;
+    var current = document.body.getAttribute("data-nav") || "";
+    var links = NAV.map(function (n) {
+      var active = n.href === current;
+      return '<a href="' + n.href + '"' + (active ? ' class="active" aria-current="page"' : "") + ">" + esc(n.label) + "</a>";
+    }).join("");
+    app.insertAdjacentHTML(
+      "afterbegin",
+      '<aside class="sidebar" aria-label="Main navigation">' +
+        '<a href="index.html" aria-label="Cognition home"><img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22"></a>' +
+        '<nav class="nav" id="nav">' + links + "</nav>" +
+        '<div class="sidebar-foot"><div class="who" id="who"></div>' +
+        '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>" +
+        "</div></aside>"
+    );
+    var main = byId("main");
+    main.insertAdjacentHTML(
+      "beforebegin",
+      '<aside class="help-panel" id="help-panel" aria-label="Help chat">' +
+        '<div class="btn-row" style="justify-content:space-between"><span class="eyebrow">Help chat · phase one</span>' +
+        '<button type="button" class="btn secondary small" id="help-close">Close</button></div>' +
+        '<div class="help-thread" id="help-thread"></div>' +
+        '<div class="btn-row"><button type="button" class="btn secondary small" id="help-escalate">Pass to the People team</button></div>' +
+        '<form class="help-form" id="help-form"><input class="input" id="help-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
+        "</aside>"
+    );
+    app.insertAdjacentHTML(
+      "beforeend",
+      '<a class="cart-link" href="cart.html" aria-label="Cart"><span>' + ICON_CART + '</span><span class="cart-count" id="cart-count">0</span></a>'
+    );
+    byId("help-toggle").addEventListener("click", toggleHelp);
+    byId("help-close").addEventListener("click", function () { setHelp(false); });
+    byId("help-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var input = byId("help-input");
+      var text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      askHelp(text, false);
+    });
+    byId("help-escalate").addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
+  }
+
+  function decorateShell() {
+    var who = byId("who");
+    if (who) {
+      who.innerHTML =
+        "Signed in as " + esc(state.me.name) + "<br>" + esc(roleLabel(state.me.role)) +
+        ' · <button type="button" id="signout">Sign out</button>';
+      byId("signout").addEventListener("click", function () {
+        clearEmail();
+        sessionStorage.clear();
+        location.href = "signin.html";
+      });
+    }
+    if (isPeople() || isManager()) {
+      var nav = byId("nav");
+      var current = document.body.getAttribute("data-nav") || "";
+      var admin = document.createElement("a");
+      admin.href = "admin.html";
+      admin.textContent = "People team admin";
+      if (current === "admin.html") { admin.className = "active"; admin.setAttribute("aria-current", "page"); }
+      nav.appendChild(admin);
+    }
+  }
+
+  function setHelp(open) {
+    var app = byId("app");
+    if (!app) return;
+    app.classList.toggle("with-help", open);
+    var toggle = byId("help-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) renderHelp();
+  }
+  function toggleHelp() { setHelp(!byId("app").classList.contains("with-help")); }
+
+  // ---- cart ------------------------------------------------------------------------------------
+
+  function cartKey() { return CART_PREFIX + getEmail(); }
+  function cartId() { return Number(localStorage.getItem(cartKey())) || null; }
+  function forgetCart() { localStorage.removeItem(cartKey()); }
+
+  // Resolves to the signed-in person's cart, or null. A cart the server no longer knows is forgotten.
+  function getCart() {
+    var id = cartId();
+    if (!id) return Promise.resolve(null);
+    return api("/cart/" + id).then(function (r) {
+      if (!r.ok) { forgetCart(); return null; }
+      return r.data;
+    });
+  }
+
+  function refreshCart() {
+    return getCart().then(function (cart) {
+      var count = byId("cart-count");
+      if (count) count.textContent = cart ? cart.item_count : 0;
+      return cart;
+    });
+  }
+
+  function availableOf(sku) {
+    var entry = state.catalogue && state.catalogue.bySku[sku];
+    return entry ? Math.max(entry.variant.available, 0) : null;
+  }
+
+  // Adds lines to the one cart this person has (created on first add). Refuses more than is in stock.
+  function addToCart(lines) {
+    return loadCatalogue().then(function () {
+      return getCart();
+    }).then(function (cart) {
+      var merged = {};
+      if (cart) cart.lines.forEach(function (l) { merged[l.sku] = l.quantity; });
+      for (var i = 0; i < lines.length; i++) {
+        var sku = lines[i].sku;
+        merged[sku] = (merged[sku] || 0) + lines[i].quantity;
+        var avail = availableOf(sku);
+        if (avail !== null && merged[sku] > avail) {
+          return { ok: false, message: avail + " in stock" };
+        }
+      }
+      var body = { lines: Object.keys(merged).map(function (sku) { return { sku: sku, quantity: merged[sku] }; }) };
+      var request = cart
+        ? api("/cart/" + cart.id, { method: "PATCH", body: body })
+        : api("/cart", { method: "POST", body: body });
+      return request.then(function (r) {
+        if (!r.ok) return { ok: false, message: messageOf(r) };
+        localStorage.setItem(cartKey(), String(r.data.id));
+        refreshCart();
+        return { ok: true, cart: r.data };
+      });
+    });
+  }
+
+  // ---- catalogue -------------------------------------------------------------------------------
+
+  function loadCatalogue() {
+    if (state.catalogue) return Promise.resolve(state.catalogue);
+    return api("/products").then(function (list) {
+      if (!list.ok) throw new Error(messageOf(list));
+      return Promise.all(list.data.map(function (p) { return api("/products/" + p.id); })).then(function (details) {
+        var cat = { products: [], byId: {}, bySlug: {}, bySku: {} };
+        details.forEach(function (d) {
+          if (!d.ok) return;
+          var p = d.data;
+          cat.products.push(p);
+          cat.byId[p.id] = p;
+          cat.bySlug[p.slug] = p;
+          (p.variants || []).forEach(function (v) { cat.bySku[v.sku] = { product: p, variant: v }; });
+        });
+        state.catalogue = cat;
+        return cat;
+      });
+    });
+  }
+
+  function sizesText(p) { return p.size_kind === "apparel" ? "XS to XXL" : "One size"; }
+
+  function stockText(p) {
+    var total = p.available_total || 0;
+    if (total <= 0) return "Out of stock";
+    var low = (p.variants || []).some(function (v) { return v.status === "low_stock" && v.available > 0; });
+    return low ? total + " left" : "In stock";
+  }
+
+  function tileHtml(p) {
+    return (
+      '<a class="tile" href="product.html?id=' + p.id + '">' +
+      '<div class="img"><span>Photo to come</span></div>' +
+      "<h3>" + esc(p.name) + "</h3>" +
+      '<span class="meta">' + esc(sizesText(p)) + " · " + esc(stockText(p)) + "</span></a>"
+    );
+  }
+
+  function lineName(line) {
+    var parts = [];
+    if (line.colour) parts.push(line.colour);
+    if (line.size && line.size !== "One size") parts.push(line.size);
+    else if (line.size) parts.push("One size");
+    return { name: line.product, variant: parts.join(" · ") };
+  }
+
+  // ---- shared pieces ---------------------------------------------------------------------------
+
+  function header(eyebrow, title, sub) {
+    return (
+      '<div style="display:flex;flex-direction:column;gap:10px">' +
+      '<p class="eyebrow">' + esc(eyebrow) + "</p>" +
+      "<h1>" + esc(title) + "</h1>" +
+      (sub ? '<p class="serif">' + esc(sub) + "</p>" : "") +
+      "</div>"
+    );
+  }
+
+  function errorNotice(message) {
+    return '<div class="notice warn" role="alert"><span class="eyebrow">Not done</span>' + esc(message) + "</div>";
+  }
+
+  function renderInto(main, html) { main.innerHTML = html; }
+
+  // ---- pages -----------------------------------------------------------------------------------
+
+  function pageHome(main) {
+    return Promise.all([api("/orders"), loadCatalogue()]).then(function (res) {
+      var products = state.catalogue ? state.catalogue.products : [];
+      var orders = res[0].ok ? res[0].data : [];
+      var again = orders.filter(function (o) {
+        return o.lines && o.lines.length && o.status !== "rejected" && o.status !== "cancelled";
+      });
+      var cards = again.slice(0, 3).map(function (o) {
+        var items = o.lines.map(function (l) { return l.quantity + " × " + l.product + " (" + (l.colour || l.size) + ")"; });
+        return (
+          '<div class="card"><p class="eyebrow">Order ' + esc(o.ref) + "</p>" +
+          '<h3>' + esc(o.lines.length === 1 ? o.lines[0].product : o.lines.length + " items") + "</h3>" +
+          '<p class="serif small">' + esc(items.join(", ")) + "</p>" +
+          '<p class="mono">Placed ' + esc(fmtTime(o.placed_at) || "not placed yet") + "</p>" +
+          '<button type="button" class="btn" data-reorder="' + o.id + '">Order again</button></div>'
+        );
+      });
+      var order =
+        '<div><p class="eyebrow">Order again</p></div>' +
+        (cards.length ? '<div class="kit-row">' + cards.join("") + "</div>" : '<p class="empty">No previous orders yet. Pick something from the shop below.</p>');
+      var shop =
+        '<div><p class="eyebrow" style="margin-bottom:12px">Shop</p></div>' +
+        '<div class="grid-tiles three">' + products.map(tileHtml).join("") + "</div>";
+      renderInto(main, '<div style="display:flex;flex-direction:column;gap:28px">' + header("Home", "Cognition merch") + order + shop + "</div>");
+      main.querySelectorAll("[data-reorder]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          var order = again.filter(function (o) { return String(o.id) === button.getAttribute("data-reorder"); })[0];
+          var lines = order.lines.map(function (l) { return { sku: l.sku, quantity: l.quantity }; });
+          addToCart(lines).then(function (r) {
+            if (!r.ok) return toast(r.message);
+            location.href = "cart.html";
+          });
+        });
+      });
+    });
+  }
+
+  function pageCollection(main) {
+    var key = document.body.getAttribute("data-collection");
+    return loadCatalogue().then(function (cat) {
+      var items = cat.products.filter(function (p) { return (p.collections || []).indexOf(key) >= 0; });
+      renderInto(
+        main,
+        header(COLLECTION_TITLES[key].toUpperCase(), COLLECTION_TITLES[key], document.body.getAttribute("data-sub")) +
+          (items.length ? '<div class="grid-tiles' + (items.length === 2 ? " two" : items.length === 3 ? " three" : "") + '">' + items.map(tileHtml).join("") + "</div>"
+            : '<p class="empty">Nothing in this collection yet.</p>')
+      );
+    });
+  }
+
+  function pageProduct(main) {
+    var params = new URLSearchParams(location.search);
+    return loadCatalogue().then(function (cat) {
+      var p = params.get("id") ? cat.byId[params.get("id")] : cat.bySlug["hoodie"];
+      if (!p) return renderInto(main, errorNotice("That product is not in the shop."));
+      var colours = [];
+      p.variants.forEach(function (v) { if (colours.indexOf(v.colour || "") < 0) colours.push(v.colour || ""); });
+      var firstInStock = colours.filter(function (c) {
+        return p.variants.some(function (v) { return (v.colour || "") === c && v.available > 0; });
+      })[0];
+      var colour = firstInStock !== undefined ? firstInStock : colours[0];
+      var qtys = {};
+
+      function rowStatus(v, q) {
+        if (v.available <= 0) {
+          return '<span class="stock-out">Out of stock · lead time ' + (v.lead_time_days || "?") + " days</span>" +
+            (v.substitute_sku ? '<br><span class="mono">Suggested substitute: ' + esc(substituteName(cat, v.substitute_sku)) + "</span>" : "");
+        }
+        if (q > v.available) return '<span class="stock-msg">' + v.available + " in stock</span>";
+        return '<span class="mono">' + v.available + " in stock</span>";
+      }
+
+      // Repaints the parts that depend on quantities, without replacing the inputs (so typing keeps focus).
+      function paint() {
+        var variants = p.variants.filter(function (v) { return (v.colour || "") === colour; });
+        var total = 0;
+        var anyOver = false;
+        variants.forEach(function (v) {
+          var q = qtys[v.sku] || 0;
+          total += q;
+          if (q > Math.max(v.available, 0)) anyOver = true;
+          var cell = byId("row-" + v.sku);
+          if (cell) cell.innerHTML = rowStatus(v, q);
+        });
+        var button = byId("add-basket");
+        if (button) {
+          button.textContent = "Add " + total + " to basket";
+          button.disabled = anyOver || total === 0;
+        }
+        var totalLine = byId("basket-total");
+        if (totalLine) totalLine.textContent = "Total: " + total + " item" + (total === 1 ? "" : "s");
+        var warn = byId("basket-warn");
+        if (warn) warn.classList.toggle("hidden", !anyOver);
+      }
+
+      function draw() {
+        var variants = p.variants.filter(function (v) { return (v.colour || "") === colour; });
+        var rows = variants.map(function (v) {
+          var q = qtys[v.sku] || 0;
+          var out = v.available <= 0;
+          return (
+            "<tr><td>" + esc(v.size || "One size") + '</td><td class="qty"><input type="number" min="0" step="1" data-sku="' + esc(v.sku) + '" value="' + (out ? 0 : q) + '"' +
+            (out ? " disabled" : "") + ' aria-label="Quantity of ' + esc((v.colour || "") + " " + (v.size || "")) + '"></td><td id="row-' + esc(v.sku) + '">' + rowStatus(v, q) + "</td></tr>"
+          );
+        }).join("");
+        var colourPills = colours.map(function (c) {
+          return '<button type="button" class="pill" data-colour="' + esc(c) + '" aria-pressed="' + (c === colour) + '">' + esc(c || "Standard") + "</button>";
+        }).join("");
+        var sku = variants[0] ? variants[0].sku.replace(/-[^-]+$/, "") : "";
+        var outOnes = variants.filter(function (v) { return v.available <= 0; });
+        var notices = "";
+        if (outOnes.length) {
+          notices = '<div class="notice"><span class="eyebrow">Out of stock</span>' +
+            outOnes.map(function (v) { return esc(v.size || "One size") + " is out of stock. Estimated lead time " + (v.lead_time_days || "?") + " days."; }).join("<br>") +
+            "</div>";
+        }
+        var subCards = outOnes.filter(function (v) { return v.substitute_sku; }).map(function (v) {
+          var sub = cat.bySku[v.substitute_sku];
+          var subAvail = sub ? sub.variant.available : 0;
+          return '<div class="card" style="max-width:520px"><p class="eyebrow">Suggested substitute</p>' +
+            "<h3>" + esc(substituteName(cat, v.substitute_sku)) + "</h3>" +
+            '<span class="mono">' + (subAvail > 0 ? subAvail + " in stock" : "Out of stock") + "</span></div>";
+        }).join("");
+        renderInto(
+          main,
+          '<div style="display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap">' +
+            '<div class="tile" style="width:420px;max-width:100%"><div class="img" style="height:560px"><span>Photo to come</span></div></div>' +
+            '<div style="width:520px;max-width:100%;display:flex;flex-direction:column;gap:18px">' +
+            '<div style="display:flex;flex-direction:column;gap:10px"><p class="eyebrow">' + esc(sku) + "</p><h1>" + esc(p.name) + "</h1>" +
+            '<p class="serif">' + esc(p.description || "") + "</p></div>" +
+            (colours.length > 1 || colours[0] ? '<p class="label">Colour</p><div class="swatches">' + colourPills + "</div>" : "") +
+            '<p class="label">Size breakdown · choose quantities</p>' +
+            '<table class="size-table"><tbody>' + rows + "</tbody></table>" +
+            '<p class="small" id="basket-total"></p>' +
+            '<p class="stock-msg hidden" id="basket-warn">Some sizes are above what is in stock. Lower the quantity to add them.</p>' +
+            '<div class="btn-row"><button type="button" class="btn" id="add-basket" disabled>Add 0 to basket</button></div>' +
+            notices + subCards +
+            "</div></div>"
+        );
+        main.querySelectorAll("[data-colour]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            colour = b.getAttribute("data-colour");
+            draw();
+          });
+        });
+        main.querySelectorAll("input[data-sku]").forEach(function (input) {
+          input.addEventListener("input", function () {
+            var q = parseInt(input.value, 10);
+            qtys[input.getAttribute("data-sku")] = isNaN(q) || q < 0 ? 0 : q;
+            paint();
+          });
+        });
+        byId("add-basket").addEventListener("click", function () {
+          var lines = Object.keys(qtys).filter(function (s) { return qtys[s] > 0; }).map(function (s) {
+            return { sku: s, quantity: qtys[s] };
+          });
+          addToCart(lines).then(function (r) {
+            if (!r.ok) return toast(r.message);
+            qtys = {};
+            toast("Added to your cart.");
+            draw();
+          });
+        });
+        paint();
+      }
+      draw();
+    });
+  }
+
+  function substituteName(cat, sku) {
+    var entry = cat.bySku[sku];
+    if (!entry) return sku;
+    var parts = [entry.product.name];
+    if (entry.variant.colour) parts.push(entry.variant.colour);
+    if (entry.variant.size && entry.variant.size !== "One size") parts.push(entry.variant.size);
+    return parts.join(", ");
+  }
+
+  // Step 1: cart
+  function pageCart(main) {
+    return getCart().then(function (cart) {
+      if (!cart || !cart.lines.length) {
+        return renderInto(
+          main,
+          header("Step 1 of 5 · Confirm your cart", "Your cart") +
+            '<p class="empty">Your cart is empty.</p><a class="btn" href="index.html">Go to the shop</a>'
+        );
+      }
+      var lines = cart.lines.map(function (l) {
+        var n = lineName(l);
+        return (
+          '<div class="line-card"><div class="thumb" aria-hidden="true"></div>' +
+          '<div class="info"><span class="name">' + esc(n.name) + '</span><span class="variant">' + esc(n.variant) + "</span>" +
+          '<span class="mono">' + esc(l.sku) + "</span>" +
+          (l.warning ? '<span class="stock-msg">' + esc(l.warning) + ". Lower the quantity to continue.</span>" : "") + "</div>" +
+          '<div class="field qty"><label class="label" for="q-' + esc(l.sku) + '">Qty</label>' +
+          '<input id="q-' + esc(l.sku) + '" type="number" min="0" step="1" value="' + l.quantity + '" data-qty="' + esc(l.sku) + '"></div>' +
+          '<button type="button" class="trash" data-remove="' + esc(l.sku) + '" aria-label="Remove from cart">' + ICON_BIN + "</button></div>"
+        );
+      }).join("");
+      renderInto(
+        main,
+        '<div style="display:flex;flex-direction:column;gap:28px">' +
+          header("Step 1 of 5 · Confirm your cart", "Your cart") +
+          '<div class="steps">' + lines + "</div>" +
+          '<div class="btn-row"><a class="btn" href="details.html"' + (cart.can_place ? "" : ' aria-disabled="true" style="pointer-events:none;opacity:.4"') + ">Continue</a></div></div>"
+      );
+      function replaceLines(next, message) {
+        api("/cart/" + cart.id, { method: "PATCH", body: { lines: next } }).then(function (r) {
+          if (!r.ok) return toast(messageOf(r));
+          if (message) toast(message);
+          pageCart(main);
+          refreshCart();
+        });
+      }
+      main.querySelectorAll("[data-remove]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var sku = b.getAttribute("data-remove");
+          var next = cart.lines.filter(function (l) { return l.sku !== sku; }).map(function (l) { return { sku: l.sku, quantity: l.quantity }; });
+          replaceLines(next, "Removed from your cart.");
+        });
+      });
+      main.querySelectorAll("[data-qty]").forEach(function (input) {
+        input.addEventListener("change", function () {
+          var sku = input.getAttribute("data-qty");
+          var q = parseInt(input.value, 10);
+          if (isNaN(q) || q < 0) q = 0;
+          var next = cart.lines.map(function (l) { return { sku: l.sku, quantity: l.sku === sku ? q : l.quantity }; });
+          replaceLines(next);
+        });
+      });
+    });
+  }
+
+  // Step 2: your details (pre-filled from the signed-in person)
+  function pageDetails(main) {
+    var defaults = state.me.sender_defaults || {};
+    var saved = load("sender") || defaults;
+    renderInto(
+      main,
+      '<div style="display:flex;flex-direction:column;gap:28px">' +
+        header("Step 2 of 5 · Your details", "Sender details", "Pre-filled from your profile. Check they are right.") +
+        '<form class="form" id="details-form" novalidate>' +
+        field("sender-name", "Name", saved.name, "text") +
+        field("sender-email", "Email", saved.email, "email") +
+        field("sender-team", "Team", saved.team, "text") +
+        field("sender-office", "Office", saved.office, "text") +
+        '<p class="small muted" id="details-error" role="alert"></p>' +
+        '<div class="btn-row"><a class="btn secondary" href="cart.html">Back</a><button class="btn" type="submit">Continue</button></div>' +
+        "</form></div>"
+    );
+    byId("details-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var sender = {
+        name: byId("sender-name").value.trim(),
+        email: byId("sender-email").value.trim(),
+        team: byId("sender-team").value.trim() || null,
+        office: byId("sender-office").value.trim() || null
+      };
+      if (!sender.name || sender.email.indexOf("@") < 0) {
+        byId("details-error").textContent = "Enter a name and an email address with @.";
+        return;
+      }
+      store("sender", sender);
+      location.href = "recipient.html";
+    });
+  }
+
+  function field(id, label, value, type, extra) {
+    return (
+      '<div class="field"><label class="label" for="' + id + '">' + esc(label) + "</label>" +
+      '<input id="' + id + '" type="' + (type || "text") + '" value="' + esc(value || "") + '"' + (extra || "") + "></div>"
+    );
+  }
+
+  // Step 3: recipient (all fields required; office warning for everyone but the People team)
+  function pageRecipient(main) {
+    var saved = load("recipient") || {};
+    var typeOptions = '<option value=""' + (saved.location_type ? "" : " selected") + ">Choose one</option>" + Object.keys(LOCATION_LABELS).map(function (k) {
+      return '<option value="' + k + '"' + (saved.location_type === k ? " selected" : "") + ">" + esc(LOCATION_LABELS[k]) + "</option>";
+    }).join("");
+    var countryOptions = COUNTRIES.map(function (c) {
+      return '<option value="' + c[0] + '"' + ((saved.country || "") === c[0] ? " selected" : "") + ">" + esc(c[1]) + "</option>";
+    }).join("");
+    renderInto(
+      main,
+      '<div style="display:flex;flex-direction:column;gap:28px">' +
+        header("Step 3 of 5 · Recipient", "Recipient", "All fields are required.") +
+        '<form class="form" id="recipient-form" novalidate>' +
+        field("r-name", "Recipient name *", saved.name, "text", ' placeholder="Enter name"') +
+        field("r-address", "Delivery address *", saved.address, "text", ' placeholder="Street address"') +
+        '<div class="form-2">' + field("r-city", "City *", saved.city, "text", ' placeholder="City"') +
+        '<div class="field"><label class="label" for="r-type">Location type *</label><select id="r-type">' + typeOptions + "</select></div></div>" +
+        field("r-contact", "Contact, phone or email *", saved.contact, "text", ' placeholder="Contact details"') +
+        '<div class="field"><label class="label" for="r-country">Country</label><select id="r-country">' + countryOptions + "</select>" +
+        '<span class="hint">Public holidays of this country count for the delivery window.</span></div>' +
+        '<div id="office-warning" class="hidden"></div>' +
+        '<div class="form-2">' +
+        '<div class="field"><label class="label" for="r-headcount">Headcount (optional)</label><input id="r-headcount" type="number" min="1" value="' + esc(saved.headcount || "") + '"></div>' +
+        '<div class="field"><label class="label" for="r-purpose">What is this for (optional)</label><input id="r-purpose" type="text" maxlength="300" value="' + esc(saved.purpose || "") + '"></div></div>' +
+        '<p class="small muted" id="recipient-error" role="alert"></p>' +
+        '<div class="btn-row"><a class="btn secondary" href="details.html">Back</a><button class="btn" type="submit">Continue</button></div>' +
+        "</form></div>"
+    );
+
+    function officeWarning() {
+      var box = byId("office-warning");
+      var isOffice = byId("r-type").value === "office";
+      if (!isOffice || isPeople()) {
+        box.className = "hidden";
+        box.innerHTML = "";
+        return;
+      }
+      box.className = "";
+      box.innerHTML =
+        '<div class="notice warn" role="status"><span class="eyebrow">Office address</span>' +
+        "Only the People team can send merch to an office. You can still fill this in: the People team will take it from here. " +
+        "What is this for, who is it for, and which event or team needs it?</div>";
+    }
+    byId("r-type").addEventListener("change", officeWarning);
+    officeWarning();
+
+    byId("recipient-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var recipient = {
+        name: byId("r-name").value.trim(),
+        address: byId("r-address").value.trim(),
+        city: byId("r-city").value.trim(),
+        location_type: byId("r-type").value,
+        contact: byId("r-contact").value.trim(),
+        country: byId("r-country").value || null,
+        headcount: byId("r-headcount").value ? parseInt(byId("r-headcount").value, 10) : null,
+        purpose: byId("r-purpose").value.trim() || null
+      };
+      if (!recipient.name || recipient.address.length < 3 || !recipient.city || !recipient.location_type || recipient.contact.length < 3) {
+        byId("recipient-error").textContent = "Fill in every field marked with *.";
+        return;
+      }
+      store("recipient", recipient);
+      location.href = "date.html";
+    });
+  }
+
+  // Step 4: date you need it by (calendar, delivery window from the API)
+  function pageDate(main) {
+    return getCart().then(function (cart) {
+      var recipient = load("recipient");
+      if (!cart || !cart.lines.length) return renderInto(main, header("Step 4 of 5 · Date", "Date you need it by") + '<p class="empty">Your cart is empty.</p><a class="btn" href="cart.html">Back to cart</a>');
+      if (!recipient) return renderInto(main, header("Step 4 of 5 · Date", "Date you need it by") + '<p class="empty">Add the recipient first.</p><a class="btn" href="recipient.html">Recipient</a>');
+      var q = recipient.country ? "?country=" + encodeURIComponent(recipient.country) : "";
+      return api("/cart/" + cart.id + "/window" + q).then(function (r) {
+        if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+        var win = r.data;
+        var chosen = load("date");
+        var month = parseDay(chosen || win.earliest_date_needed);
+        month = new Date(month.getFullYear(), month.getMonth(), 1);
+        var earliestMonth = parseDay(win.earliest_date_needed);
+        earliestMonth = new Date(earliestMonth.getFullYear(), earliestMonth.getMonth(), 1);
+
+        function draw() {
+          var first = new Date(month.getFullYear(), month.getMonth(), 1);
+          var days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+          var cells = ["S", "M", "T", "W", "T", "F", "S"].map(function (d) { return '<span class="dow">' + d + "</span>"; });
+          for (var b = 0; b < first.getDay(); b++) cells.push('<span class="blank"></span>');
+          for (var day = 1; day <= days; day++) {
+            var iso = isoDay(new Date(month.getFullYear(), month.getMonth(), day));
+            var tooSoon = iso < win.earliest_date_needed;
+            cells.push(
+              '<button type="button" data-day="' + iso + '"' + (tooSoon ? " disabled" : "") +
+              ' aria-pressed="' + (iso === chosen) + '" aria-label="' + esc(fmtDay(iso)) + '">' + day + "</button>"
+            );
+          }
+          var atStart = month <= earliestMonth;
+          renderInto(
+            main,
+            '<div style="display:flex;flex-direction:column;gap:28px">' +
+              header("Step 4 of 5 · Date you need it by", "When do you need it by?") +
+              '<div class="calendar-wrap">' +
+              '<div class="calendar"><div class="cal-head"><button type="button" id="cal-prev" aria-label="Previous month"' + (atStart ? " disabled" : "") + ">‹</button>" +
+              '<span>' + esc(fmtMonth(month)) + '</span><button type="button" id="cal-next" aria-label="Next month">›</button></div>' +
+              '<div class="cal-grid">' + cells.join("") + "</div></div>" +
+              '<div class="summary"><span class="label">Needed by</span>' +
+              '<span class="date">' + (chosen ? esc(fmtDay(chosen)) : "Pick a date") + "</span>" +
+              '<p class="serif">Hey, we will figure out when you should send this. Do not worry about it.</p></div></div>' +
+              windowTable(win) +
+              '<div class="btn-row"><a class="btn secondary" href="recipient.html">Back</a>' +
+              '<button class="btn" type="button" id="place-order"' + (chosen ? "" : " disabled") + ">Place order</button></div>" +
+              '<div id="order-error"></div></div>'
+          );
+          byId("cal-prev") && byId("cal-prev").addEventListener("click", function () { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); draw(); });
+          byId("cal-next").addEventListener("click", function () { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); draw(); });
+          main.querySelectorAll("[data-day]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              chosen = b.getAttribute("data-day");
+              store("date", chosen);
+              draw();
+            });
+          });
+          byId("place-order").addEventListener("click", function () { placeOrder(cart, recipient, chosen); });
+        }
+        draw();
+      });
+    });
+  }
+
+  function windowTable(win) {
+    return (
+      '<div class="breakdown"><p class="eyebrow" style="margin-bottom:10px">Delivery window · business days</p>' +
+      '<table class="table"><tbody>' +
+      "<tr><td>Processing</td><td class=\"num\">" + win.processing_days + "</td></tr>" +
+      "<tr><td>Restock</td><td class=\"num\">" + win.restock_days + "</td></tr>" +
+      "<tr><td>Transit</td><td class=\"num\">" + win.transit_days + "</td></tr>" +
+      "<tr><td>Buffer</td><td class=\"num\">" + win.buffer_days + "</td></tr>" +
+      '<tr class="total"><td>Total</td><td class="num">' + win.total_business_days + " business days</td></tr>" +
+      "</tbody></table>" +
+      '<p class="mono" style="margin-top:8px">Weekends and public holidays in the United States and the recipient\'s country are skipped. Earliest date you can need it: ' +
+      esc(fmtDay(win.earliest_date_needed)) + ".</p></div>"
+    );
+  }
+
+  function placeOrder(cart, recipient, date) {
+    var sender = load("sender") || state.me.sender_defaults;
+    var body = {
+      cart_id: cart.id,
+      sender: sender,
+      recipient: {
+        name: recipient.name,
+        address: recipient.address,
+        city: recipient.city,
+        location_type: recipient.location_type,
+        contact: recipient.contact,
+        country: recipient.country
+      },
+      date_needed: date,
+      purpose: recipient.purpose,
+      headcount: recipient.headcount
+    };
+    var box = byId("order-error");
+    box.innerHTML = "";
+    api("/orders", { method: "POST", body: body }).then(function (r) {
+      if (r.status === 201) {
+        forgetCart();
+        forget("recipient");
+        forget("date");
+        return refreshCart().then(function () {
+          location.href = "placed.html?id=" + r.data.id;
+        });
+      }
+      var d = r.data || {};
+      var extra = d.purpose_question
+        ? '<p style="margin-top:8px">' + esc(d.purpose_question) + ' <a href="recipient.html">Change the recipient</a></p>'
+        : "";
+      box.innerHTML = '<div class="notice warn" role="alert"><span class="eyebrow">Not placed</span>' + esc(messageOf(r)) + extra + "</div>";
+    });
+  }
+
+  // Step 5 (placed) and the order page share one view.
+  function pageOrderView(main, step) {
+    var id = new URLSearchParams(location.search).get("id");
+    if (!id) return renderInto(main, header("Orders", "Order") + '<p class="empty">Choose an order from <a href="orders.html">your orders</a>.</p>');
+    return api("/orders/" + id).then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var o = r.data;
+      var freeMinutes = o.cancel_free_minutes || CANCEL_MINUTES_FALLBACK;
+      var placed = toDate(o.placed_at);
+      var eyebrow = step ? "Step 5 of 5 · Order placed" : "Order · " + (STATUS_LABELS[o.status] || o.status);
+      var title = step
+        ? "Order " + o.ref + (o.status === "cancelled" ? " is cancelled" : " is placed")
+        : "Order " + o.ref;
+      var items = o.lines.map(function (l) {
+        var n = lineName(l);
+        return "<tr><td>" + esc(n.name) + "</td><td>" + esc(n.variant) + '</td><td class="num">' + l.quantity + "</td></tr>";
+      }).join("");
+      var cancellable = o.status === "placed" || o.status === "flagged";
+      var tracking = o.tracking_number
+        ? '<p>Tracking number <strong>' + esc(o.tracking_number) + "</strong> with " + esc(o.carrier || "the carrier") + ".</p>"
+        : '<p>No tracking number yet. Expected by ' + esc(fmtDay(o.ship_by)) + ", our shipping schedule. The warehouse's own estimate is not connected in this demo, so no earlier date is shown.</p>";
+
+      var html =
+        '<div style="display:flex;flex-direction:column;gap:28px;max-width:820px">' +
+        header(eyebrow, title) +
+        (o.status === "flagged" ? '<div class="notice"><span class="eyebrow">Placed</span>The People team reviews larger orders after they are placed. Nothing is needed from you.</div>' : "") +
+        (o.status === "cancelled" ? '<div class="notice"><span class="eyebrow">Cancelled</span>This order was cancelled. Its stock was released.</div>' : "") +
+        (step ? '<div class="card"><p class="serif">You and the recipient will both get a receipt listing the items. Tracking emails go out automatically when the warehouse sends the parcel.</p></div>' : "") +
+        '<div class="card"><p class="eyebrow" id="cancel-label"></p>' +
+        '<p class="serif" id="cancel-text"></p>' +
+        '<div class="btn-row"><button type="button" class="btn" id="cancel-order"' + (cancellable ? "" : " disabled") + ">Cancel order</button>" +
+        '<button type="button" class="btn secondary" id="contact-btn">Contact</button></div>' +
+        '<p class="small" id="cancel-error" role="alert"></p></div>' +
+        '<div class="card"><p class="eyebrow">Tracking</p>' + tracking +
+        '<p class="mono">Ship by ' + esc(fmtDay(o.ship_by)) + " · needed by " + esc(fmtDay(o.date_needed)) + "</p></div>" +
+        '<div class="card"><p class="eyebrow">Items</p><table class="table"><tbody>' + items + "</tbody></table></div>" +
+        '<div class="card" style="flex-direction:row;gap:40px;flex-wrap:wrap">' +
+        '<div style="flex:1;min-width:220px"><p class="eyebrow">Sender</p><p>' + esc(o.sender.name) + "<br>" + esc(o.sender.email) + "<br>" + esc(o.sender.team || "") + "</p></div>" +
+        '<div style="flex:1;min-width:220px"><p class="eyebrow">Recipient</p><p>' + esc(o.recipient.name) + "<br>" + esc(o.recipient.address) + "<br>" + esc(o.recipient.contact) + "</p></div></div>" +
+        '<div class="card"><p class="eyebrow">What happens next</p><ol class="checklist">' +
+        "<li>The warehouse picks and ships by " + esc(fmtDay(o.ship_by)) + ".</li>" +
+        "<li>The tracking number is emailed to you and to the recipient.</li>" +
+        "<li>Cancel free within " + freeMinutes + " minutes of placing. After that, until " + esc(o.cancel_cutoff ? fmtDay(o.cancel_cutoff.slice(0, 10)) : "the cut-off") + ", before shipping is scheduled.</li>" +
+        "<li>Questions go to the help chat, which passes anything it cannot answer to the People team.</li></ol></div>" +
+        '<div class="btn-row"><a class="btn secondary" href="orders.html">All orders</a><a class="btn secondary" href="index.html">Back to shop</a></div>' +
+        "</div>";
+      renderInto(main, html);
+
+      // The countdown belongs to this render only; a re-render (after a cancel, say) starts a new one.
+      var label = byId("cancel-label");
+      var text = byId("cancel-text");
+      function tick() {
+        if (!label.isConnected) return;
+        var end = placed ? new Date(placed.getTime() + freeMinutes * 60000) : null;
+        var left = end ? end - new Date() : -1;
+        if (cancellable && left > 0) {
+          var mins = Math.floor(left / 60000);
+          var secs = Math.floor((left % 60000) / 1000);
+          label.textContent = "Cancel window · " + freeMinutes + " minutes · " + mins + ":" + pad(secs) + " left";
+          text.textContent = "Free to cancel now. After the window, you can cancel until " + (o.cancel_cutoff ? fmtDay(o.cancel_cutoff.slice(0, 10)) : "the cut-off") + ".";
+        } else {
+          label.textContent = "Cancel window · " + freeMinutes + " minutes · closed";
+          text.textContent = cancellable
+            ? "You can still cancel until " + (o.cancel_cutoff ? fmtDay(o.cancel_cutoff.slice(0, 10)) : "the cut-off") + "."
+            : "This order can no longer be cancelled from the page.";
+        }
+        if (left > 0 && cancellable) setTimeout(tick, 1000);
+      }
+      tick();
+
+      byId("cancel-order").addEventListener("click", function () {
+        api("/orders/" + o.id + "/cancel", { method: "POST" }).then(function (c) {
+          if (!c.ok) {
+            byId("cancel-error").textContent = messageOf(c);
+            return;
+          }
+          toast("Order " + o.ref + " is cancelled.");
+          pageOrderView(main, step);
+        });
+      });
+      byId("contact-btn").addEventListener("click", function () {
+        slackPrepare({
+          title: "Message the People team about " + o.ref,
+          to: "People team (Slack)",
+          text: "Hi, I have a question about order " + o.ref + " (" + o.lines.map(function (l) { return l.quantity + " × " + l.product; }).join(", ") + "). Can you help?"
+        });
+      });
+    });
+  }
+
+  // Orders list
+  function pageOrders(main) {
+    return api("/orders").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var rows = r.data.map(function (o) {
+        var count = o.lines.reduce(function (sum, l) { return sum + l.quantity; }, 0);
+        return (
+          '<tr><td><a href="order.html?id=' + o.id + '">' + esc(o.ref) + "</a></td><td>" + esc(STATUS_LABELS[o.status] || o.status) +
+          "</td><td>" + esc(fmtDay(o.date_needed)) + '</td><td class="num">' + count + "</td></tr>"
+        );
+      }).join("");
+      renderInto(
+        main,
+        '<div style="display:flex;flex-direction:column;gap:28px">' +
+          header("Orders", "Your orders") +
+          (r.data.length
+            ? '<table class="table"><thead><tr><th>Order</th><th>Status</th><th>Needed by</th><th class="num">Items</th></tr></thead><tbody>' + rows + "</tbody></table>"
+            : '<p class="empty">No orders yet.</p>') +
+          '<div class="btn-row"><a class="btn" href="cart.html">Your cart</a></div></div>'
+      );
+    });
+  }
+
+  // Customer gifting: three kits and a custom request
+  function pageGifting(main) {
+    return api("/gifting/bundles").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var cards = r.data.map(function (b, i) {
+        return (
+          '<div class="card" style="flex:1"><p class="eyebrow">Kit ' + (i + 1) + "</p>" +
+          "<h2>Kit " + (i + 1) + "</h2>" +
+          '<p class="serif">' + esc(b.audience) + "</p>" +
+          '<p class="mono">Contents ' + esc(b.contents_status) + "</p>" +
+          '<div style="margin-top:auto"><button type="button" class="btn" data-kit="' + esc(b.id) + '">Choose Kit ' + (i + 1) + "</button></div></div>"
+        );
+      }).join("");
+      renderInto(
+        main,
+        '<div style="display:flex;flex-direction:column;gap:28px">' +
+          header("Customer gifting", "Customer gifting", "Three kits for customers. Contents are still being confirmed.") +
+          '<div class="kit-row" style="max-width:none">' + cards + "</div>" +
+          '<div><button type="button" class="btn secondary" id="custom-open">Need something different? Custom request</button></div>' +
+          '<div id="gift-form"></div></div>'
+      );
+      main.querySelectorAll("[data-kit]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var bundle = b.getAttribute("data-kit");
+          var name = b.textContent.replace("Choose ", "");
+          giftForm(main, bundle, name);
+        });
+      });
+      byId("custom-open").addEventListener("click", function () { giftForm(main, null, "custom request"); });
+    });
+  }
+
+  function giftForm(main, bundle, label) {
+    var box = byId("gift-form");
+    box.innerHTML =
+      '<div class="card" style="max-width:560px"><p class="eyebrow">Request · ' + esc(label) + "</p>" +
+      '<form class="form" id="gift-request" novalidate>' +
+      '<div class="field"><label class="label" for="g-details">What do you need *</label><textarea id="g-details" maxlength="2000"></textarea></div>' +
+      field("g-contact", "Contact, email or phone *", state.me.email, "text") +
+      field("g-needed", "Needed by (optional)", "", "date") +
+      '<p class="small muted" id="gift-error" role="alert"></p>' +
+      '<div class="btn-row"><button class="btn" type="submit">Send to the People team</button></div></form></div>';
+    byId("gift-request").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var details = byId("g-details").value.trim();
+      var contact = byId("g-contact").value.trim();
+      if (!details || contact.length < 3) {
+        byId("gift-error").textContent = "Describe what you need and add a contact.";
+        return;
+      }
+      var needed = byId("g-needed").value || null;
+      api("/gifting/requests", { method: "POST", body: { bundle: bundle, details: details, contact: contact, needed_by: needed } }).then(function (r) {
+        if (!r.ok) return (byId("gift-error").textContent = messageOf(r));
+        box.innerHTML = '<div class="notice"><span class="eyebrow">Sent</span>Sent to the People team. Request ' + r.data.request_id + ". They reply by email or in the help chat.</div>";
+      });
+    });
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Help chat: the same conversation in the side panel and on the Help page.
+  var HELP_OPTIONS = [
+    ["Wrong quantity", "I ordered the wrong quantity."],
+    ["Cancel an order", "How do I cancel an order?"],
+    ["Where is my order", "Where is my order?"],
+    ["Stock", "Is this in stock?"],
+    ["Office delivery", "Can I send to an office?"]
+  ];
+
+  function helpLog() {
+    return load("help") || [
+      { who: "agent", text: "Hi, I am Merch help." },
+      { who: "agent", text: "What do you need from your order?", options: true }
+    ];
+  }
+
+  function helpThreadHtml(log, busy) {
+    return log.map(function (m) {
+      if (m.who === "me") return '<div class="bubble me">' + esc(m.text) + "</div>";
+      var chips = m.options
+        ? '<div class="option-chips">' + HELP_OPTIONS.map(function (o) {
+            return '<button type="button" class="chip" data-help-option="' + esc(o[1]) + '"' + (busy ? " disabled" : "") + ">" + esc(o[0]) + " ›</button>";
+          }).join("") + "</div>"
+        : "";
+      var tag = m.escalated ? '<span class="tag">Passed to the People team</span>' : "";
+      return '<div class="bubble">' + esc(m.text) + tag + "</div>" + chips;
+    }).join("");
+  }
+
+  var helpBusy = false;
+
+  function renderHelp() {
+    var log = helpLog();
+    ["help-thread", "help-main-thread"].forEach(function (id) {
+      var el = byId(id);
+      if (!el) return;
+      el.innerHTML = helpThreadHtml(log, helpBusy);
+      el.querySelectorAll("[data-help-option]").forEach(function (b) {
+        b.addEventListener("click", function () { askHelp(b.getAttribute("data-help-option"), false); });
+      });
+      el.scrollTop = el.scrollHeight;
+    });
+  }
+
+  function askHelp(text, escalate) {
+    if (helpBusy) return;
+    var log = helpLog();
+    log.push({ who: "me", text: text });
+    helpBusy = true;
+    store("help", log);
+    renderHelp();
+    api("/help/messages", { method: "POST", body: { message: text } }).then(function (r) {
+      helpBusy = false;
+      if (!r.ok) {
+        log.push({ who: "agent", text: messageOf(r) });
+      } else {
+        log.push({ who: "agent", text: r.data.reply, escalated: !!r.data.escalated });
+      }
+      store("help", log);
+      renderHelp();
+    });
+  }
+
+  function pageHelp(main) {
+    renderInto(
+      main,
+      '<div style="display:flex;flex-direction:column;gap:28px">' +
+        header("Help", "Merch help", "Help gives answers about orders, stock and the office rule. It cannot change an order.") +
+        '<div class="help-thread" id="help-main-thread" style="max-width:560px"></div>' +
+        '<div class="btn-row"><button type="button" class="btn secondary" id="help-page-escalate">Pass to the People team</button></div>' +
+        '<form class="help-form" id="help-page-form" style="max-width:560px"><input class="input" id="help-page-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
+        '<div class="card" style="max-width:560px"><p class="eyebrow">If the chat cannot solve it</p>' +
+        '<p class="serif">It passes to the People team, who reply in this chat.</p></div></div>'
+    );
+    byId("help-page-escalate").addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
+    byId("help-page-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var input = byId("help-page-input");
+      var text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      askHelp(text, false);
+    });
+    renderHelp();
+  }
+
+  // People team admin (managers see KPIs and stock; the People team sees everything)
+  function pageAdmin(main) {
+    if (!isPeople() && !isManager()) {
+      return renderInto(main, header("People team admin", "People team admin") + errorNotice("This page is for the People team and managers."));
+    }
+    var people = isPeople();
+    var periodState = { period: "month" };
+    renderInto(main, '<div style="display:flex;flex-direction:column;gap:28px" id="admin-root"><div>' +
+      header("People team admin", "People team admin") + (people ? '<p class="mono" style="margin-top:10px">Cost visible to People team only</p>' : "") + "</div>" +
+      '<div id="admin-kpis"></div><div id="admin-flags"></div><div id="admin-stock"></div>' +
+      (people ? '<div class="two-col" style="display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start"><div id="admin-spend"></div><div id="admin-batch"></div></div>' : "") +
+      "</div>");
+
+    api("/admin/kpis").then(function (r) {
+      if (!r.ok) return (byId("admin-kpis").innerHTML = errorNotice(messageOf(r)));
+      var k = r.data;
+      var spend = people
+        ? '<div class="card flex1"><p class="mono">Month-over-month increase in spend</p><span class="value">' +
+          (k.month_over_month_spend_increase_pct === null || k.month_over_month_spend_increase_pct === undefined
+            ? "No comparison yet" : esc(k.month_over_month_spend_increase_pct) + "%") + "</span></div>"
+        : "";
+      byId("admin-kpis").innerHTML =
+        '<div class="kpis">' +
+        '<div class="card flex1"><p class="mono">Average time on website per user</p><span class="value">' + esc(k.average_minutes_on_site_per_user) + " min</span></div>" +
+        '<div class="card flex1"><p class="mono">Requests to People team, last 7 days</p><span class="value">' + esc(k.weekly_requests_to_people_team) + "</span></div>" +
+        spend +
+        '<div class="card flex1"><p class="mono">Orders to the office this week</p><span class="value">' + esc(k.orders_to_office_this_week) +
+        '</span><span class="small muted">Not by the People team: ' + esc(k.orders_to_office_not_by_people_team_this_week) + " (target 0)</span></div>" +
+        "</div>";
+    });
+
+    if (people) {
+      api("/admin/flags?status=pending").then(function (r) {
+        var box = byId("admin-flags");
+        if (!r.ok) return (box.innerHTML = errorNotice(messageOf(r)));
+        if (!r.data.length) {
+          return (box.innerHTML = '<p class="eyebrow" style="margin-bottom:10px">Flags to decide</p><p class="empty">No flags are waiting for a decision.</p>');
+        }
+        box.innerHTML = '<p class="eyebrow" style="margin-bottom:10px">Flags to decide</p><div style="display:flex;flex-direction:column;gap:14px">' +
+          r.data.map(function (f) {
+            var breaches = Object.keys(f.breaches || {}).map(function (name) {
+              return esc(name) + " × " + f.breaches[name] + " (over " + f.threshold + ")";
+            }).join(", ");
+            var c = f.context || {};
+            var team = c.sender_team || "the ordering team";
+            var missing = (c.missing || []).length ? '<span class="stock-msg">Missing: ' + esc(c.missing.join(", ")) + "</span>" : "";
+            return (
+              '<div class="card"><p class="eyebrow">' + esc(f.order_ref) + " · " + esc(team) + "</p>" +
+              "<h3>" + breaches + "</h3>" +
+              '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
+              (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +
+              '<div class="field"><label class="label" for="note-' + f.id + '">Note (optional)</label><input id="note-' + f.id + '" type="text" maxlength="500"></div>' +
+              '<div class="btn-row"><button type="button" class="btn" data-decide="approve" data-flag="' + f.id + '">Approve</button>' +
+              '<button type="button" class="btn secondary" data-decide="decline" data-flag="' + f.id + '">Decline</button>' +
+              '<button type="button" class="btn secondary" data-slack="' + f.id + '">Message ' + esc(team) + " manager</button></div></div>"
+            );
+          }).join("") + "</div>";
+        box.querySelectorAll("[data-decide]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var id = b.getAttribute("data-flag");
+            var note = byId("note-" + id).value.trim() || null;
+            api("/admin/flags/" + id + "/decide", { method: "POST", body: { decision: b.getAttribute("data-decide"), note: note } }).then(function (d) {
+              if (!d.ok) return toast(messageOf(d));
+              toast("Decision recorded: " + d.data.status + ".");
+              pageAdmin(main);
+            });
+          });
+        });
+        box.querySelectorAll("[data-slack]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var f = r.data.filter(function (x) { return String(x.id) === b.getAttribute("data-slack"); })[0];
+            var team = (f.context && f.context.sender_team) || "the ordering team";
+            slackPrepare({
+              title: "Ask the " + team + " manager",
+              to: team + " manager (Slack)",
+              text: "Hi, order " + f.order_ref + " from your team is over the flag threshold. Could you check with the person who ordered and confirm the purpose and quantity? The People team does not contact the orderer directly."
+            });
+          });
+        });
+      });
+    }
+
+    api("/admin/stock").then(function (r) {
+      var box = byId("admin-stock");
+      if (!r.ok) return (box.innerHTML = errorNotice(messageOf(r)));
+      var rows = r.data.map(function (s) {
+        var label = STOCK_LABELS[s.status] || s.status;
+        var extra = s.status === "out_of_stock" && s.lead_time_days ? ", " + s.lead_time_days + " days" : "";
+        return (
+          '<tr class="' + (s.status === "out_of_stock" ? "out" : "") + '"><td class="mono">' + esc(s.sku) + "</td><td>" + esc(s.product + " · " + (s.colour || "") + " " + (s.size || "")) +
+          '</td><td class="num">' + s.available + "</td><td>" + esc(label + extra) + "</td><td>" + esc(s.insight ? s.insight.action : "") + "</td></tr>"
+        );
+      }).join("");
+      box.innerHTML =
+        '<p class="eyebrow" style="margin-bottom:10px">Warehouse stock · out of stock first</p>' +
+        '<table class="table"><thead><tr><th>SKU</th><th>Item</th><th class="num">Available</th><th>Status</th><th>Next step</th></tr></thead><tbody>' +
+        rows + "</tbody></table>";
+    });
+
+    if (people) {
+      var spendBox = byId("admin-spend");
+      var drawSpend = function () {
+        api("/admin/spend?period=" + periodState.period).then(function (r) {
+          if (!r.ok) return (spendBox.innerHTML = errorNotice(messageOf(r)));
+          var d = r.data;
+          var label = periodState.period === "month" ? fmtMonth(parseDay(d.from)) : parseDay(d.from).getFullYear() + " year to date";
+          var total = (d.total_cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+          var rows = d.teams.map(function (t) {
+            return "<tr><td>" + esc(t.team) + '</td><td class="num">' + esc((t.spend_cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })) +
+              '</td><td class="num">' + esc(t.share_pct) + "%</td></tr>";
+          }).join("");
+          spendBox.innerHTML =
+            '<p class="eyebrow" style="margin-bottom:10px">Spend · ' + esc(label) + "</p>" +
+            '<div class="segment" role="group" aria-label="Spend period">' +
+            '<button type="button" data-period="month" aria-pressed="' + (periodState.period === "month") + '">Month</button>' +
+            '<button type="button" data-period="year" aria-pressed="' + (periodState.period === "year") + '">Year</button></div>' +
+            '<table class="table" style="margin-top:12px"><thead><tr><th>Team</th><th class="num">Spend</th><th class="num">Share</th></tr></thead><tbody>' + rows +
+            '<tr class="total"><td>Total</td><td class="num">' + esc(total) + '</td><td class="num">100%</td></tr></tbody></table>' +
+            '<p class="small muted" style="margin-top:8px">Charges minus refunds from the budget ledger. Refunds count in the month they were made.</p>';
+          spendBox.querySelectorAll("[data-period]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              periodState.period = b.getAttribute("data-period");
+              drawSpend();
+            });
+          });
+        });
+      };
+      drawSpend();
+
+      api("/admin/batch?office=" + encodeURIComponent("San Francisco")).then(function (r) {
+        var box = byId("admin-batch");
+        if (!r.ok) return (box.innerHTML = errorNotice(messageOf(r)));
+        var d = r.data;
+        var stale = d.stale
+          ? '<div class="notice warn"><span class="eyebrow">Headcount</span>Headcount was last confirmed ' + esc(fmtDay(d.headcount_confirmed_on)) + ". " + esc(d.stale_message || "") + "</div>"
+          : "";
+        var head = '<tr><th>Item</th>' + SIZES.map(function (s) { return '<th class="num">' + s + "</th>"; }).join("") + '<th class="num">Total</th></tr>';
+        var body = (d.items || []).map(function (it) {
+          return "<tr><td>" + esc(it.item) + "</td>" + SIZES.map(function (s) { return '<td class="num">' + (it.counts[s] || 0) + "</td>"; }).join("") + '<td class="num"><strong>' + it.total + "</strong></td></tr>";
+        }).join("");
+        var totals = d.totals || { counts: {}, total: 0 };
+        var foot = '<tr class="total"><td>Total</td>' + SIZES.map(function (s) { return '<td class="num">' + (totals.counts[s] || 0) + "</td>"; }).join("") + '<td class="num">' + totals.total + "</td></tr>";
+        box.innerHTML =
+          '<p class="eyebrow" style="margin-bottom:10px">Office batch · San Francisco</p>' +
+          stale +
+          (d.message ? '<p class="empty">' + esc(d.message) + "</p>" :
+            '<table class="table"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table>") +
+          '<p class="small muted" style="margin:8px 0">Sizes count only for employees who agreed. ' + (d.headcount ? d.headcount.consented + " of " + d.headcount.employees + " consented." : "") + "</p>" +
+          '<div class="btn-row"><button type="button" class="btn" id="send-vendor">Send to vendor</button>' +
+          '<button type="button" class="btn secondary" id="open-sheet">Open headcount sheet</button></div>';
+        byId("send-vendor").addEventListener("click", function () {
+          connectedOnly("Send the batch to the vendor", "In the connected version the People team confirms this batch, and then it goes to the vendor.");
+        });
+        byId("open-sheet").addEventListener("click", function () {
+          connectedOnly("Open the headcount sheet", "The connected version opens the sizes sheet. Sizes arrive by the sheet import (CSV) for now.");
+        });
+      });
+    }
+  }
+
+  // Sign-in (mock: the email must be a demo account; any six digits pass the second step)
+  function pageSignin() {
+    var main = byId("main");
+    var pending = load("pending");
+    function emailStep(error) {
+      main.innerHTML =
+        '<div class="signin-wrap"><div class="signin-card">' +
+        '<img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22">' +
+        "<h2>Sign in to the merch store</h2>" +
+        '<form id="signin-form" class="form" style="max-width:none" novalidate>' +
+        field("si-email", "Work email", "", "email", ' autocomplete="username" placeholder="you@company.com"') +
+        '<p class="small muted" role="alert" id="si-error">' + esc(error || "") + "</p>" +
+        '<button class="btn" type="submit">Continue</button></form>' +
+        '<p class="small muted">Demo accounts: <button type="button" class="chip" data-demo="member@example.com">member@example.com</button> ' +
+        '<button type="button" class="chip" data-demo="manager@example.com">manager@example.com</button> ' +
+        '<button type="button" class="chip" data-demo="people@example.com">people@example.com</button></p>' +
+        '<p class="small muted">Demo only. Sign-in is a mock: the second step does not check a real code.</p></div></div>';
+      main.querySelectorAll("[data-demo]").forEach(function (b) {
+        b.addEventListener("click", function () { byId("si-email").value = b.getAttribute("data-demo"); });
+      });
+      byId("signin-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var email = byId("si-email").value.trim().toLowerCase();
+        if (email.indexOf("@") < 0) return (byId("si-error").textContent = "Enter your email.");
+        fetch("/api/me", { headers: { "X-User-Email": email } }).then(function (res) {
+          if (!res.ok) return (byId("si-error").textContent = "That is not a demo account. Try member@example.com, manager@example.com or people@example.com.");
+          return res.json().then(function (me) {
+            store("pending", { email: email, name: me.name });
+            codeStep(email, me.name);
+          });
+        }).catch(function () {
+          byId("si-error").textContent = "The store is not reachable right now.";
+        });
+      });
+    }
+    function codeStep(email, name) {
+      main.innerHTML =
+        '<div class="signin-wrap"><div class="signin-card">' +
+        '<img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22">' +
+        "<h2>Check your device</h2>" +
+        '<p class="serif">Enter the six-digit code from your authenticator app for ' + esc(name) + ".</p>" +
+        '<form id="code-form" class="form" style="max-width:none" novalidate>' +
+        field("si-code", "Six-digit code", "", "text", ' inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"') +
+        '<p class="small muted" role="alert" id="code-error"></p>' +
+        '<button class="btn" type="submit">Verify and continue</button></form>' +
+        '<p class="small muted"><button type="button" class="chip" id="code-back">Use another email</button></p>' +
+        '<p class="small muted">Demo only: any six digits are accepted and no code is checked.</p></div></div>';
+      byId("code-back").addEventListener("click", function () { forget("pending"); emailStep(""); });
+      byId("code-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var code = byId("si-code").value.trim();
+        if (!/^\d{6}$/.test(code)) return (byId("code-error").textContent = "Enter the six digits shown in your app.");
+        setEmail(email);
+        forget("pending");
+        location.href = "index.html";
+      });
+    }
+    if (pending && pending.email) codeStep(pending.email, pending.name);
+    else emailStep("");
+  }
+
+  // ---- routing ---------------------------------------------------------------------------------
+
+  var PAGES = {
+    home: pageHome,
+    collection: pageCollection,
+    gifting: pageGifting,
+    product: pageProduct,
+    orders: pageOrders,
+    cart: pageCart,
+    details: pageDetails,
+    recipient: pageRecipient,
+    date: pageDate,
+    placed: function (main) { return pageOrderView(main, true); },
+    order: function (main) { return pageOrderView(main, false); },
+    help: pageHelp,
+    admin: pageAdmin
+  };
+
+  function start() {
+    var page = document.body.getAttribute("data-page");
+    if (page === "signin") return pageSignin();
+
+    if (!getEmail()) return (location.href = "signin.html");
+    buildShell();
+    var main = byId("main");
+    main.innerHTML = '<p class="empty">Loading…</p>';
+
+    api("/me").then(function (r) {
+      if (!r.ok) {
+        clearEmail();
+        return (location.href = "signin.html");
+      }
+      state.me = r.data;
+      decorateShell();
+      if (document.body.getAttribute("data-help") === "open") setHelp(true);
+      refreshCart();
+      var run = PAGES[page];
+      if (!run) return renderInto(main, errorNotice("This page is not part of the demo."));
+      return loadCatalogueSafely().then(function () {
+        return run(main);
+      });
+    }).catch(function (error) {
+      renderInto(main, errorNotice(error && error.message ? error.message : "Something went wrong."));
+    });
+  }
+
+  function loadCatalogueSafely() {
+    return loadCatalogue().catch(function () { return null; });
+  }
+
+  document.addEventListener("DOMContentLoaded", start);
+})();

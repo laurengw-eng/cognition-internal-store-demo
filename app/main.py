@@ -7,15 +7,20 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, load_settings
 from app.db import init_db, make_engine, make_session_factory
 from app.errors import ApiError
 from app.routers import admin, cart, gifting, help, me, orders, people, products, webhooks
 from app.services.warehouse import STUB_LEAD_TIMES, StubWarehouseClient
+
+# The clickable demo pages (plain HTML, CSS and JavaScript). They call /api; see web/README.md.
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 def create_app(database_url: str | None = None, settings: Settings | None = None) -> FastAPI:
@@ -51,6 +56,9 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
     @app.get("/healthz", tags=["meta"])
     def healthz() -> dict:
         return {"status": "ok"}
+
+    # Demo pages at /. Mounted last so every /api and /healthz route above is matched first.
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
     return app
 

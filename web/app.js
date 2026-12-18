@@ -295,7 +295,7 @@
       var current = document.body.getAttribute("data-nav") || "";
       var admin = document.createElement("a");
       admin.href = "admin.html";
-      admin.textContent = "People team admin";
+      admin.textContent = "Admin";
       if (current === "admin.html") { admin.className = "active"; admin.setAttribute("aria-current", "page"); }
       nav.appendChild(admin);
     }

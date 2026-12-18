@@ -248,9 +248,8 @@
         brand +
         '<nav class="nav" id="nav">' + links + "</nav>" +
         '<div class="sidebar-foot">' + featured +
-        (isHome ? "" :
-          '<div class="who" id="who"></div>' +
-          '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>") +
+        '<div class="who" id="who"></div>' +
+          '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>" +
         "</div></aside>"
     );
     var main = byId("main");

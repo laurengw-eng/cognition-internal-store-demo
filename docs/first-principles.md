@@ -148,7 +148,7 @@ One fact is known and is recorded as evidence, not an assumption: 300 plush toys
 
 **Warehouse stock order.** Out of stock comes first, then low stock, then in stock.
 
-**Slack orderer.** The button opens a direct message to the orderer in Slack with the message pre-written in the text box. It does not send until the person confirms the recipient and the wording.
+**Message the team's manager (18 Dec 2026, owner's 7A).** A flagged order's card has a "Message <team> manager" button. It opens a Slack message to the manager of the team that ordered, with the message pre-written in the text box. It does not send until the person confirms the recipient and the wording. The People team does not contact the orderer. It replaces the earlier "Slack orderer" button.
 
 **Spend toggle.** Spend can be shown per month or per year.
 
@@ -176,10 +176,12 @@ The first version of this document described a People operations site. It has si
 - **Size data.** Sizes live in a sheet filled from onboarding. Office batch orders pre-fill from it, flag stale headcount dates, and show itemised and total counts.
 - **Warehouse sync.** Order demand flows to the warehouse every few minutes. Insights flag reorders and stock-outs. Draft orders need People team approval.
 - **KPIs.** Average time on website per user; weekly requests to the People team; month-over-month spend increase; orders to the office (zero except People team orders).
-- **Slack and bots.** The Slack orderer action opens a Slack message with text pre-written; nothing sends until the person confirms. Flags use the yellow Devin Bot; help uses the Chief of Staff bot. Both are Devin's own artwork.
-- **Navigation.** A permanent left sidebar with a help chat. The basket is a cart icon at the top right with a count. The chat opens beside the page; in phase one it gives help only.
+- **Slack and bots.** The "Message <team> manager" action opens a Slack message to the ordering team's manager with text pre-written; nothing sends until the person confirms (18 Dec 2026: the manager, not the orderer). Flags use the yellow Devin Bot; help uses the Chief of Staff bot. Both are Devin's own artwork.
+- **Navigation.** A permanent left sidebar with a help chat. The basket is a black pill at the top right, "Basket (n)", the same as on Home (18 Dec 2026). The chat opens beside the page; in phase one it gives help only.
 - **Visual system.** Cognition's site fonts (nbInternational, stkBureauSerif, GeistMono) and symbol from the brand kit. Page background is light grey (#f2f2f2) as in the Devin Bots screenshots. Bubbles and boxes are white. Blue is used only for the active tab.
 - **Prototype behaviour.** Interactive elements that connect to other systems (Slack, spend toggle, calendar) show a popup stating what the connected version would do.
+- **Cart reminder (phase one, owner's 8A, 18 Dec 2026).** A cart that is not checked out gets a Slack reminder before 5:00 PM local time, with two choices: "Don't remind me again" and "Yes, checkout". The demo sends nothing. Its cart page shows a banner, "Demo: reminder sent by Slack in the live version", so the reader knows the reminder is the live version's.
+- **Order again (18 Dec 2026, owner's 6A).** A kit card on Home adds that kit's items to the one basket and opens it. It does not show "not connected".
 
 ## 12. Gaps against standard product practice
 

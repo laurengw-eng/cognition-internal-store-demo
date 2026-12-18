@@ -174,7 +174,7 @@ def seed_catalogue(session: Session) -> None:
         product = Product(
             slug=item["slug"],
             name=item["name"],
-            description="Sample description: replace with final copy.",
+            description="",  # no copy yet: the product page shows no description until the owner supplies one
             collections=item["collections"],
             gear_class="merch",
             size_kind=item["size_kind"],

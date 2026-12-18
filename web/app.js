@@ -28,9 +28,6 @@
     { href: "help.html", label: "Help" }
   ];
 
-  var ICON_CART =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M3 4h2.2l2.1 11h10.4l2-8H6.4"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>';
   var ICON_BIN =
     '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">' +
     '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
@@ -262,7 +259,7 @@
     main.insertAdjacentHTML(
       "beforebegin",
       '<aside class="help-panel" id="help-panel" aria-label="Help chat">' +
-        '<div class="btn-row" style="justify-content:space-between"><span class="eyebrow"><img class="bot-avatar" src="assets/help-bot.png" alt="" width="36" height="36"> Help chat · phase one</span>' +
+        '<div class="btn-row between"><span class="eyebrow"><img class="bot-avatar" src="assets/help-bot.png" alt="" width="36" height="36"> Help chat · phase one</span>' +
         '<button type="button" class="btn secondary small" id="help-close">Close</button></div>' +
         '<div class="help-thread" id="help-thread"></div>' +
         '<div class="btn-row"><button type="button" class="btn secondary small" id="help-escalate">Pass to the People team</button></div>' +
@@ -273,7 +270,7 @@
     if (!isHome) {
       app.insertAdjacentHTML(
         "beforeend",
-        '<a class="cart-link" href="cart.html" aria-label="Cart"><span>' + ICON_CART + '</span><span class="cart-count" id="cart-count">0</span></a>'
+        '<a class="cart-link" href="cart.html"><span>Basket (<span id="cart-count">0</span>)</span></a>'
       );
     }
     var helpToggle = byId("help-toggle");
@@ -402,22 +399,11 @@
     });
   }
 
-  function sizesText(p) { return p.size_kind === "apparel" ? "XS to XXL" : "One size"; }
-
   function stockText(p) {
     var total = p.available_total || 0;
     if (total <= 0) return "Out of stock";
     var low = (p.variants || []).some(function (v) { return v.status === "low_stock" && v.available > 0; });
     return low ? total + " left" : "In stock";
-  }
-
-  function tileHtml(p) {
-    return (
-      '<a class="tile" href="product.html?id=' + p.id + '">' +
-      '<div class="img"><span>Photo to come</span></div>' +
-      "<h3>" + esc(p.name) + "</h3>" +
-      '<span class="meta">' + esc(sizesText(p)) + " · " + esc(stockText(p)) + "</span></a>"
-    );
   }
 
   function lineName(line) {
@@ -432,7 +418,7 @@
 
   function header(eyebrow, title, sub) {
     return (
-      '<div style="display:flex;flex-direction:column;gap:10px">' +
+      '<div class="stack tight">' +
       '<p class="eyebrow">' + esc(eyebrow) + "</p>" +
       "<h1>" + esc(title) + "</h1>" +
       (sub ? '<p class="serif">' + esc(sub) + "</p>" : "") +
@@ -451,9 +437,24 @@
   // Home follows the v3 layout (design "Cognition merch store: desktop design (v3, Cognition items)", artboard 1. Home).
   // The kits, the shop order and the "Match it" copy are v3's own. Kit buttons say what they would do; nothing is added.
   var HOME_KITS = [
-    { name: "Conference kit", items: "Hoodie x 40, Crew neck x 60, Devin otter plush x 20, Drink bottle x 40", last: "Last ordered Nov 2026" },
-    { name: "Campus recruiting kit", items: "T-shirt x 120, Denim hat x 60", last: "Last ordered Oct 2026" },
-    { name: "New starter kit", items: "T-shirt x 1, Hoodie x 1, Drink bottle x 1", last: "Last ordered Dec 2026" }
+    {
+      name: "Conference kit",
+      items: "Hoodie x 40, Crew neck x 60, Devin otter plush x 20, Drink bottle x 40",
+      parts: [["Hoodie", 40], ["Crew neck", 60], ["Devin otter plush", 20], ["Drink bottle", 40]],
+      last: "Last ordered Nov 2026"
+    },
+    {
+      name: "Campus recruiting kit",
+      items: "T-shirt x 120, Denim hat x 60",
+      parts: [["T-shirt", 120], ["Denim hat", 60]],
+      last: "Last ordered Oct 2026"
+    },
+    {
+      name: "New starter kit",
+      items: "T-shirt x 1, Hoodie x 1, Drink bottle x 1",
+      parts: [["T-shirt", 1], ["Hoodie", 1], ["Drink bottle", 1]],
+      last: "Last ordered Dec 2026"
+    }
   ];
   var HOME_SHOP_ORDER = ["devin-otter-plush", "hoodie", "crew-neck", "t-shirt", "denim-hat", "drink-bottle"];
   var HOME_FEATURED = { slug: "devin-otter-plush", name: "Devin otter plush" };
@@ -518,9 +519,50 @@
       refreshCart();
       main.querySelectorAll("[data-kit]").forEach(function (button) {
         button.addEventListener("click", function () {
-          var kit = HOME_KITS[Number(button.getAttribute("data-kit"))];
-          connectedOnly(kit.name, "Order again would add " + kit.name.toLowerCase() + " (" + kit.items + ") to your basket in your sizes.");
+          orderAgain(HOME_KITS[Number(button.getAttribute("data-kit"))]);
         });
+      });
+    });
+  }
+
+  // Order again: each kit item becomes a basket line, sized as the product page sizes a quantity (one unit goes to
+  // a medium, or the first size in stock). Lines above what is in stock are left out, so the basket shows what fits.
+  // Then the basket opens; the one basket per person is the same one the product pages add to.
+  function kitLines(cat, parts) {
+    var lines = {};
+    parts.forEach(function (part) {
+      var product = cat.products.filter(function (p) { return p.name === part[0]; })[0];
+      var qty = part[1];
+      if (!product) return;
+      var open = product.variants.filter(function (v) { return v.available > 0; });
+      if (!open.length) return;
+      var pick = {};
+      if (product.size_kind === "apparel") {
+        var colour = open[0].colour || "";
+        var inColour = open.filter(function (v) { return (v.colour || "") === colour; });
+        if (qty === 1) {
+          var medium = inColour.filter(function (v) { return v.size === "M"; })[0];
+          pick[(medium || inColour[0]).sku] = 1;
+        } else {
+          pick = spreadQuantity(qty, inColour);
+        }
+      } else {
+        pick[open[0].sku] = Math.min(qty, open[0].available);
+      }
+      Object.keys(pick).forEach(function (sku) {
+        if (pick[sku] > 0) lines[sku] = (lines[sku] || 0) + pick[sku];
+      });
+    });
+    return Object.keys(lines).map(function (sku) { return { sku: sku, quantity: lines[sku] }; });
+  }
+
+  function orderAgain(kit) {
+    return loadCatalogue().then(function (cat) {
+      var lines = kitLines(cat, kit.parts);
+      if (!lines.length) return toast("None of the " + kit.name.toLowerCase() + " items is in stock right now.");
+      return addToCart(lines).then(function (r) {
+        if (!r.ok) return toast(r.message);
+        location.href = "cart.html";
       });
     });
   }
@@ -532,7 +574,7 @@
       renderInto(
         main,
         header(COLLECTION_TITLES[key].toUpperCase(), COLLECTION_TITLES[key], document.body.getAttribute("data-sub")) +
-          (items.length ? '<div class="grid-tiles' + (items.length === 2 ? " two" : items.length === 3 ? " three" : "") + '">' + items.map(tileHtml).join("") + "</div>"
+          (items.length ? '<div class="grid-tiles' + (items.length === 2 ? " two" : items.length === 3 ? " three" : "") + '">' + items.map(homeTileHtml).join("") + "</div>"
             : '<p class="empty">Nothing in this collection yet.</p>')
       );
     });
@@ -631,19 +673,19 @@
         var subCards = outOnes.filter(function (v) { return v.substitute_sku; }).map(function (v) {
           var sub = cat.bySku[v.substitute_sku];
           var subAvail = sub ? sub.variant.available : 0;
-          return '<div class="card" style="max-width:520px"><p class="eyebrow">Suggested substitute</p>' +
+          return '<div class="card cw520"><p class="eyebrow">Suggested substitute</p>' +
             "<h3>" + esc(substituteName(cat, v.substitute_sku)) + "</h3>" +
             '<span class="mono">' + (subAvail > 0 ? subAvail + " in stock" : "Out of stock") + "</span></div>";
         }).join("");
         renderInto(
           main,
-          '<div style="display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap">' +
-            '<div class="tile" style="width:420px;max-width:100%"><div class="img" style="height:560px"><span>Photo to come</span></div></div>' +
-            '<div style="width:520px;max-width:100%;display:flex;flex-direction:column;gap:18px">' +
-            '<div style="display:flex;flex-direction:column;gap:10px"><p class="eyebrow">' + esc(sku) + "</p><h1>" + esc(p.name) + "</h1>" +
-            '<p class="serif">' + esc(p.description || "") + "</p></div>" +
+          '<div class="pdp">' +
+            '<div class="home-img pdp-img" aria-hidden="true"><span class="home-img-name">' + esc(p.name) + "</span></div>" +
+            '<div class="pdp-info">' +
+            '<div class="stack tight"><p class="eyebrow">' + esc(sku) + "</p><h1>" + esc(p.name) + "</h1>" +
+            (p.description ? '<p class="serif">' + esc(p.description) + "</p>" : "") + "</div>" +
             (colours.length > 1 || colours[0] ? '<p class="label">Colour</p><div class="swatches">' + colourPills + "</div>" : "") +
-            '<div class="field" style="max-width:260px"><label class="label" for="total-qty">Quantity, any size</label>' +
+            '<div class="field qty-any"><label class="label" for="total-qty">Quantity, any size</label>' +
             '<input class="input" id="total-qty" type="number" min="0" step="1" placeholder="0" value="' +
             (variants.reduce(function (s, v) { return s + (qtys[v.sku] || 0); }, 0) || "") + '">' +
             '<span class="hint">Two or more fill the sizes in for you. Change any size to set it yourself.</span></div>' +
@@ -653,6 +695,7 @@
             '<p class="stock-msg hidden" id="basket-warn">Some sizes are above what is in stock. Lower the quantity to add them.</p>' +
             '<div class="btn-row"><button type="button" class="btn" id="add-basket" disabled>Add 0 to basket</button></div>' +
             notices + subCards +
+            '<p class="pdp-note">You can order anything in stock. Quantities above what the warehouse holds cannot be ordered, and larger orders are flagged for People team review.</p>' +
             "</div></div>"
         );
         main.querySelectorAll("[data-colour]").forEach(function (b) {
@@ -745,8 +788,11 @@
       }).join("");
       renderInto(
         main,
-        '<div style="display:flex;flex-direction:column;gap:28px">' +
+        '<div class="stack">' +
           header("Step 1 of 5 · Confirm your cart", "Your cart") +
+          // Phase one reminder (DECISIONS.md, cart reminder): Slack nudges before 5:00 PM local time. The demo sends nothing.
+          '<div class="notice demo-banner" role="note"><span class="eyebrow">Demo: reminder sent by Slack in the live version</span>' +
+          "Before 5:00 PM local time, Slack reminds you of a cart that is not checked out. Not sent in this demo.</div>" +
           '<div class="steps">' + lines + "</div>" +
           '<div class="btn-row"><a class="btn" href="details.html"' + (cart.can_place ? "" : ' aria-disabled="true" style="pointer-events:none;opacity:.4"') + ">Continue</a></div></div>"
       );
@@ -783,7 +829,7 @@
     var saved = load("sender") || defaults;
     renderInto(
       main,
-      '<div style="display:flex;flex-direction:column;gap:28px">' +
+      '<div class="stack">' +
         header("Step 2 of 5 · Your details", "Sender details", "Pre-filled from your profile. Check they are right.") +
         '<form class="form" id="details-form" novalidate>' +
         field("sender-name", "Name", saved.name, "text") +
@@ -829,7 +875,7 @@
     }).join("");
     renderInto(
       main,
-      '<div style="display:flex;flex-direction:column;gap:28px">' +
+      '<div class="stack">' +
         header("Step 3 of 5 · Recipient", "Recipient", "All fields are required.") +
         '<form class="form" id="recipient-form" novalidate>' +
         field("r-name", "Recipient name *", saved.name, "text", ' placeholder="Enter name"') +
@@ -918,7 +964,7 @@
           var atStart = month <= earliestMonth;
           renderInto(
             main,
-            '<div style="display:flex;flex-direction:column;gap:28px">' +
+            '<div class="stack">' +
               header("Step 4 of 5 · Date you need it by", "When do you need it by?") +
               '<div class="calendar-wrap">' +
               '<div class="calendar"><div class="cal-head"><button type="button" id="cal-prev" aria-label="Previous month"' + (atStart ? " disabled" : "") + ">‹</button>" +
@@ -950,7 +996,7 @@
 
   function windowTable(win) {
     return (
-      '<div class="breakdown"><p class="eyebrow" style="margin-bottom:10px">Delivery window · business days</p>' +
+      '<div class="breakdown"><p class="eyebrow mb10">Delivery window · business days</p>' +
       '<table class="table"><tbody>' +
       "<tr><td>Processing</td><td class=\"num\">" + win.processing_days + "</td></tr>" +
       "<tr><td>Restock</td><td class=\"num\">" + win.restock_days + "</td></tr>" +
@@ -958,7 +1004,7 @@
       "<tr><td>Buffer</td><td class=\"num\">" + win.buffer_days + "</td></tr>" +
       '<tr class="total"><td>Total</td><td class="num">' + win.total_business_days + " business days</td></tr>" +
       "</tbody></table>" +
-      '<p class="mono" style="margin-top:8px">Weekends and public holidays in the United States and the recipient\'s country are skipped. Earliest date you can need it: ' +
+      '<p class="mono mt8">Weekends and public holidays in the United States and the recipient\'s country are skipped. Earliest date you can need it: ' +
       esc(fmtDay(win.earliest_date_needed)) + ".</p></div>"
     );
   }
@@ -993,7 +1039,7 @@
       }
       var d = r.data || {};
       var extra = d.purpose_question
-        ? '<p style="margin-top:8px">' + esc(d.purpose_question) + ' <a href="recipient.html">Change the recipient</a></p>'
+        ? '<p class="mt8">' + esc(d.purpose_question) + ' <a href="recipient.html">Change the recipient</a></p>'
         : "";
       box.innerHTML = '<div class="notice warn" role="alert"><span class="eyebrow">Not placed</span>' + esc(messageOf(r)) + extra + "</div>";
     });
@@ -1022,7 +1068,7 @@
         : '<p>No tracking number yet. Expected by ' + esc(fmtDay(o.ship_by)) + ", our shipping schedule. The warehouse's own estimate is not connected in this demo, so no earlier date is shown.</p>";
 
       var html =
-        '<div style="display:flex;flex-direction:column;gap:28px;max-width:820px">' +
+        '<div class="stack narrow">' +
         header(eyebrow, title) +
         (o.status === "flagged" ? '<div class="notice"><span class="eyebrow">Placed</span>The People team reviews larger orders after they are placed. Nothing is needed from you.</div>' : "") +
         (o.status === "cancelled" ? '<div class="notice"><span class="eyebrow">Cancelled</span>This order was cancelled. Its stock was released.</div>' : "") +
@@ -1035,9 +1081,9 @@
         '<div class="card"><p class="eyebrow">Tracking</p>' + tracking +
         '<p class="mono">Ship by ' + esc(fmtDay(o.ship_by)) + " · needed by " + esc(fmtDay(o.date_needed)) + "</p></div>" +
         '<div class="card"><p class="eyebrow">Items</p><table class="table"><tbody>' + items + "</tbody></table></div>" +
-        '<div class="card" style="flex-direction:row;gap:40px;flex-wrap:wrap">' +
-        '<div style="flex:1;min-width:220px"><p class="eyebrow">Sender</p><p>' + esc(o.sender.name) + "<br>" + esc(o.sender.email) + "<br>" + esc(o.sender.team || "") + "</p></div>" +
-        '<div style="flex:1;min-width:220px"><p class="eyebrow">Recipient</p><p>' + esc(o.recipient.name) + "<br>" + esc(o.recipient.address) + "<br>" + esc(o.recipient.contact) + "</p></div></div>" +
+        '<div class="card row-wrap">' +
+        '<div class="party"><p class="eyebrow">Sender</p><p>' + esc(o.sender.name) + "<br>" + esc(o.sender.email) + "<br>" + esc(o.sender.team || "") + "</p></div>" +
+        '<div class="party"><p class="eyebrow">Recipient</p><p>' + esc(o.recipient.name) + "<br>" + esc(o.recipient.address) + "<br>" + esc(o.recipient.contact) + "</p></div></div>" +
         '<div class="card"><p class="eyebrow">What happens next</p><ol class="checklist">' +
         "<li>The warehouse picks and ships by " + esc(fmtDay(o.ship_by)) + ".</li>" +
         "<li>The tracking number is emailed to you and to the recipient.</li>" +
@@ -1102,7 +1148,7 @@
       }).join("");
       renderInto(
         main,
-        '<div style="display:flex;flex-direction:column;gap:28px">' +
+        '<div class="stack">' +
           header("Orders", "Your orders") +
           (r.data.length
             ? '<table class="table"><thead><tr><th>Order</th><th>Status</th><th>Needed by</th><th class="num">Items</th></tr></thead><tbody>' + rows + "</tbody></table>"
@@ -1118,18 +1164,17 @@
       if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
       var cards = r.data.map(function (b, i) {
         return (
-          '<div class="card" style="flex:1"><p class="eyebrow">Kit ' + (i + 1) + "</p>" +
-          "<h2>Kit " + (i + 1) + "</h2>" +
+          '<div class="card grow">' + "<h2>Kit " + (i + 1) + "</h2>" +
           '<p class="serif">' + esc(b.audience) + "</p>" +
           '<p class="mono">Contents ' + esc(b.contents_status) + "</p>" +
-          '<div style="margin-top:auto"><button type="button" class="btn" data-kit="' + esc(b.id) + '">Choose Kit ' + (i + 1) + "</button></div></div>"
+          '<div class="mt-auto"><button type="button" class="btn" data-kit="' + esc(b.id) + '">Choose Kit ' + (i + 1) + "</button></div></div>"
         );
       }).join("");
       renderInto(
         main,
-        '<div style="display:flex;flex-direction:column;gap:28px">' +
+        '<div class="stack">' +
           header("Customer gifting", "Customer gifting", "Three kits for customers. Contents are still being confirmed.") +
-          '<div class="kit-row" style="max-width:none">' + cards + "</div>" +
+          '<div class="kit-row">' + cards + "</div>" +
           '<div><button type="button" class="btn secondary" id="custom-open">Need something different? Custom request</button></div>' +
           '<div id="gift-form"></div></div>'
       );
@@ -1147,7 +1192,7 @@
   function giftForm(main, bundle, label) {
     var box = byId("gift-form");
     box.innerHTML =
-      '<div class="card" style="max-width:560px"><p class="eyebrow">Request · ' + esc(label) + "</p>" +
+      '<div class="card cw560"><p class="eyebrow">Request · ' + esc(label) + "</p>" +
       '<form class="form" id="gift-request" novalidate>' +
       '<div class="field"><label class="label" for="g-details">What do you need *</label><textarea id="g-details" maxlength="2000"></textarea></div>' +
       field("g-contact", "Contact, email or phone *", state.me.email, "text") +
@@ -1237,12 +1282,12 @@
   function pageHelp(main) {
     renderInto(
       main,
-      '<div style="display:flex;flex-direction:column;gap:28px">' +
+      '<div class="stack">' +
         header("Help", "Merch help", "Help gives answers about orders, stock and the office rule. It cannot change an order.") +
-        '<div class="help-thread" id="help-main-thread" style="max-width:560px"></div>' +
+        '<div class="help-thread cw560" id="help-main-thread"></div>' +
         '<div class="btn-row"><button type="button" class="btn secondary" id="help-page-escalate">Pass to the People team</button></div>' +
-        '<form class="help-form" id="help-page-form" style="max-width:560px"><input class="input" id="help-page-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
-        '<div class="card" style="max-width:560px"><p class="eyebrow">If the chat cannot solve it</p>' +
+        '<form class="help-form cw560" id="help-page-form"><input class="input" id="help-page-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
+        '<div class="card cw560"><p class="eyebrow">If the chat cannot solve it</p>' +
         '<p class="serif">It passes to the People team, who reply in this chat.</p></div></div>'
     );
     byId("help-page-escalate").addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
@@ -1264,10 +1309,10 @@
     }
     var people = isPeople();
     var periodState = { period: "month" };
-    renderInto(main, '<div style="display:flex;flex-direction:column;gap:28px" id="admin-root"><div>' +
-      header("Admin", "Admin") + (people ? '<p class="mono" style="margin-top:10px">Cost visible to People team only</p>' : "") + "</div>" +
+    renderInto(main, '<div class="stack" id="admin-root"><div>' +
+      header("Admin", "Admin") + (people ? '<p class="mono mt10">Cost visible to People team only</p>' : "") + "</div>" +
       '<div id="admin-kpis"></div><div id="admin-flags"></div><div id="admin-stock"></div>' +
-      (people ? '<div class="two-col" style="display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start"><div id="admin-spend"></div><div id="admin-batch"></div></div>' : "") +
+      (people ? '<div class="two-col"><div id="admin-spend"></div><div id="admin-batch"></div></div>' : "") +
       "</div>");
 
     api("/admin/kpis").then(function (r) {
@@ -1293,9 +1338,9 @@
         var box = byId("admin-flags");
         if (!r.ok) return (box.innerHTML = errorNotice(messageOf(r)));
         if (!r.data.length) {
-          return (box.innerHTML = '<p class="eyebrow" style="margin-bottom:10px">Flags to decide</p><p class="empty">No flags are waiting for a decision.</p>');
+          return (box.innerHTML = '<p class="eyebrow mb10">Flags to decide</p><p class="empty">No flags are waiting for a decision.</p>');
         }
-        box.innerHTML = '<p class="eyebrow" style="margin-bottom:10px">Flags to decide</p><div style="display:flex;flex-direction:column;gap:14px">' +
+        box.innerHTML = '<p class="eyebrow mb10">Flags to decide</p><div class="stack sm">' +
           r.data.map(function (f) {
             var breaches = Object.keys(f.breaches || {}).map(function (name) {
               return esc(name) + " × " + f.breaches[name] + " (over " + f.threshold + ")";
@@ -1308,17 +1353,19 @@
               "<h3>" + breaches + "</h3>" +
               '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
               (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +
-              '<div class="btn-row"><button type="button" class="btn secondary" data-slack="' + f.id + '">Slack orderer</button></div></div>'
+              '<div class="btn-row"><button type="button" class="btn secondary" data-message="' + f.id + '">' +
+              esc(c.sender_team ? "Message " + c.sender_team + " manager" : "Message the ordering team's manager") + "</button></div></div>"
             );
           }).join("") + "</div>";
-        box.querySelectorAll("[data-slack]").forEach(function (b) {
+        // The message goes to the manager of the team that ordered. The People team does not contact the orderer.
+        box.querySelectorAll("[data-message]").forEach(function (b) {
           b.addEventListener("click", function () {
-            var f = r.data.filter(function (x) { return String(x.id) === b.getAttribute("data-slack"); })[0];
+            var f = r.data.filter(function (x) { return String(x.id) === b.getAttribute("data-message"); })[0];
             var team = (f.context && f.context.sender_team) || "the ordering team";
             slackPrepare({
-              title: "Slack the orderer",
-              to: "The person who ordered (Slack)",
-              text: "Hi, order " + f.order_ref + " from your team is over the flag threshold. Could you check with the person who ordered and confirm the purpose and quantity? The People team does not contact the orderer directly."
+              title: "Message the " + team + " manager",
+              to: team + " manager (Slack)",
+              text: "Hi, order " + f.order_ref + " from your team is over the flag threshold. Could you follow up with the person who ordered and confirm the purpose and quantity? The People team does not contact the orderer directly."
             });
           });
         });
@@ -1337,7 +1384,7 @@
         );
       }).join("");
       box.innerHTML =
-        '<p class="eyebrow" style="margin-bottom:10px">Warehouse stock · out of stock first</p>' +
+        '<p class="eyebrow mb10">Warehouse stock · out of stock first</p>' +
         '<table class="table"><thead><tr><th>SKU</th><th>Item</th><th class="num">Available</th><th>Status</th><th>Next step</th></tr></thead><tbody>' +
         rows + "</tbody></table>";
     });
@@ -1355,13 +1402,13 @@
               '</td><td class="num">' + esc(t.share_pct) + "%</td></tr>";
           }).join("");
           spendBox.innerHTML =
-            '<p class="eyebrow" style="margin-bottom:10px">Spend · ' + esc(label) + "</p>" +
+            '<p class="eyebrow mb10">Spend · ' + esc(label) + "</p>" +
             '<div class="segment" role="group" aria-label="Spend period">' +
             '<button type="button" data-period="month" aria-pressed="' + (periodState.period === "month") + '">Month</button>' +
             '<button type="button" data-period="year" aria-pressed="' + (periodState.period === "year") + '">Year</button></div>' +
-            '<table class="table" style="margin-top:12px"><thead><tr><th>Team</th><th class="num">Spend</th><th class="num">Share</th></tr></thead><tbody>' + rows +
+            '<table class="table mt12"><thead><tr><th>Team</th><th class="num">Spend</th><th class="num">Share</th></tr></thead><tbody>' + rows +
             '<tr class="total"><td>Total</td><td class="num">' + esc(total) + '</td><td class="num">100%</td></tr></tbody></table>' +
-            '<p class="small muted" style="margin-top:8px">Charges minus refunds from the budget ledger. Refunds count in the month they were made.</p>';
+            '<p class="small muted mt8">Charges minus refunds from the budget ledger. Refunds count in the month they were made.</p>';
           spendBox.querySelectorAll("[data-period]").forEach(function (b) {
             b.addEventListener("click", function () {
               periodState.period = b.getAttribute("data-period");
@@ -1386,11 +1433,11 @@
         var totals = d.totals || { counts: {}, total: 0 };
         var foot = '<tr class="total"><td>Total</td>' + SIZES.map(function (s) { return '<td class="num">' + (totals.counts[s] || 0) + "</td>"; }).join("") + '<td class="num">' + totals.total + "</td></tr>";
         box.innerHTML =
-          '<p class="eyebrow" style="margin-bottom:10px">Office batch · San Francisco</p>' +
+          '<p class="eyebrow mb10">Office batch · San Francisco</p>' +
           stale +
           (d.message ? '<p class="empty">' + esc(d.message) + "</p>" :
             '<table class="table"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table>") +
-          '<p class="small muted" style="margin:8px 0">Sizes count only for employees who agreed. ' + (d.headcount ? d.headcount.consented + " of " + d.headcount.employees + " consented." : "") + "</p>" +
+          '<p class="small muted my8">Sizes count only for employees who agreed. ' + (d.headcount ? d.headcount.consented + " of " + d.headcount.employees + " consented." : "") + "</p>" +
           '<div class="btn-row"><button type="button" class="btn" id="send-vendor">Send to vendor</button>' +
           '<button type="button" class="btn secondary" id="open-sheet">Open headcount sheet</button></div>';
         byId("send-vendor").addEventListener("click", function () {
@@ -1412,7 +1459,7 @@
         '<div class="signin-wrap"><div class="signin-card">' +
         '<img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22">' +
         "<h2>Sign in to the merch store</h2>" +
-        '<form id="signin-form" class="form" style="max-width:none" novalidate>' +
+        '<form id="signin-form" class="form wide" novalidate>' +
         field("si-email", "Work email", "", "email", ' autocomplete="username" placeholder="you@company.com"') +
         '<p class="small muted" role="alert" id="si-error">' + esc(error || "") + "</p>" +
         '<button class="btn" type="submit">Log in</button></form>' +
@@ -1447,7 +1494,7 @@
         "<h2>Verification Page</h2>" +
         '<p class="passcode">The passcode is 000000</p>' +
         '<p class="serif">Enter the passcode to continue as ' + esc(name) + ".</p>" +
-        '<form id="code-form" class="form" style="max-width:none" novalidate>' +
+        '<form id="code-form" class="form wide" novalidate>' +
         field("si-code", "Six-digit code", "", "text", ' inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"') +
         '<p class="small muted" role="alert" id="code-error"></p>' +
         '<button class="btn" type="submit">Verify and continue</button></form>' +

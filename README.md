@@ -6,7 +6,7 @@ This is a demo, built and iterated on for my portfolio. It shows the thinking be
 
 - Rules and their sources: [DECISIONS.md](DECISIONS.md)
 - Source of the rules: `docs/first-principles.md` in the people-ops case study (sections 6 to 11)
-- Design: the Home page follows Blob design record `d_36bf8a4c30df4df85fc9`, "Cognition merch store: desktop design (v3, Cognition items)", artboard "1. Home". The other screens are still drawn from v4, `d_f72bf8c2fe6aea96b4c0`.
+- Design: every page follows Blob design record `d_36bf8a4c30df4df85fc9`, "Cognition merch store: desktop design (v3, Cognition items)", at 1440 by 900. Artboards: 1 Home, 2 Shop by category, 3 Product page, 4 Checkout, 5 Customer gifting, 6 Order and help, 7 People team admin, 9 People team office batch order. The earlier record, v4 (`d_f72bf8c2fe6aea96b4c0`), is cited by its screen numbers where a rule comes from it.
 
 No Stripe checkout is built. Orders go to team budgets, not cards.
 
@@ -16,8 +16,8 @@ No Stripe checkout is built. Orders go to team budgets, not cards.
 - **What the build shows.** The rules that fix that, as working code with tests: stock that holds at checkout, the office rule, flags for large orders, a cancel window, ship-by dates in business days, and onboarding for starter kits.
 - **How the decisions were made.** Each rule cites its source in [DECISIONS.md](DECISIONS.md). Anything not yet confirmed is marked "to confirm".
 - **What is real and what is not.** The rules and the API are real and tested (see Tests). Everything that would touch another system is a stub, listed under "What is stubbed". Payments are out of scope.
-- **Front end.** A clickable demo in `web/`. Home follows design v3. The other pages share the v3 left menu, but the product page has no top bar, and copy and photos are still placeholders.
-- **Still open.** Starter-kit contents, processing and transit days, and the managers' access level are to confirm.
+- **Front end.** A clickable demo in `web/`. Every page follows design v3: the same left menu as Home, the same type scale and spacing, and no placeholder copy. Photos are the placeholder art until the owner uploads more.
+- **Still open.** The onboarding starter-kit rule, processing and transit days, and the managers' access level are to confirm. The owner's pending answers are listed as open items in [DECISIONS.md](DECISIONS.md).
 
 ## Clickable demo (web/)
 
@@ -25,7 +25,9 @@ The pages in `web/` are plain HTML, CSS and JavaScript with no build step. FastA
 
 - Open `/`, then sign in on the mock sign-in page with `member@example.com`, `manager@example.com` or `people@example.com`. The second step accepts any six digits; nothing is checked.
 - Every feature is clickable: the shop and its collections, the product page with stock messages, the five checkout steps (the office warning, the date calendar with the delivery window), orders and the order page, the help chat with its escalation button, Customer gifting (Kit 1 to 3), the People team admin (KPIs, flags, stock, the spend toggle, the office batch).
-- Anything that would connect to Slack, the vendor or the headcount sheet opens a popup that says what the connected version would do. Nothing is sent.
+- Anything that would connect to Slack, the vendor or the headcount sheet opens a popup that says what the connected version would do. Nothing is sent. A flagged order's card has a "Message <team> manager" button, which prepares a Slack message to the manager of the team that ordered; the People team does not contact the orderer.
+- The three kits on Home are v3's names and contents: **Conference kit** (Hoodie x 40, Crew neck x 60, Devin otter plush x 20, Drink bottle x 40), **Campus recruiting kit** (T-shirt x 120, Denim hat x 60) and **New starter kit** (T-shirt x 1, Hoodie x 1, Drink bottle x 1). "Order again" adds a kit's items to the one basket, sized as the product page spreads a quantity, then opens the basket. Lines above what is in stock are left out, and the basket shows what was added. These are not the onboarding starter-kit rule, which is still to confirm.
+- The basket shows a demo banner, "Demo: reminder sent by Slack in the live version". It marks the phase-one cart reminder (Slack before 5:00 PM local time, with "Don't remind me again" and "Yes, checkout"). The demo sends nothing.
 - Demo data resets on each deploy. The start command is:
 
 ```bash
@@ -191,41 +193,26 @@ A member's row is found by their email. The sheet has no email column, so a shee
 
 ## Connection to the design
 
-The design (`d_f72bf8c2fe6aea96b4c0`, screen 12, "People team admin") has a panel for the office batch, with a "Headcount was last confirmed 14 July 2026" banner and an "Open headcount sheet" button. The onboarding events map to it like this: a sizes-sheet row or an onboarding event updates the `employees` table, which fills the batch's counts and moves its headcount date forward. The batch's stale banner reads the same date. The sheet import is what "Open headcount sheet" leads to. Screen 12 has no onboarding panel: the to-do list, the kit approval queue and the tasks are new, and they need a place on that screen or a screen of their own. **TO CONFIRM** with the owner.
-
-## Code layout: added 17 Dec 2026
-
-Added 17 Dec 2026:
-
-```
-app/routers/people.py     People team: employees, headcount, sheet import, onboarding, kits, tasks
-app/services/onboarding.py  onboarding events, home office, starter kit drafts, approval, override, check-offs
-app/services/sizes_sheet.py sizes sheet import (STUB source: CSV)
-data/sizes_sheet.csv      sample sizes sheet (replaces data/sample_sizes.csv)
-```
+The design (v3, `d_36bf8a4c30df4df85fc9`, artboard 9 "People team: office batch order"; the same panel is v4 screen 12) has a panel for the office batch, with a "Headcount was last confirmed 14 July 2026" banner and an "Open headcount sheet" button. The onboarding events map to it like this: a sizes-sheet row or an onboarding event updates the `employees` table, which fills the batch's counts and moves its headcount date forward. The batch's stale banner reads the same date. The sheet import is what "Open headcount sheet" leads to. Screen 12 has no onboarding panel: the to-do list, the kit approval queue and the tasks are new, and they need a place on that screen or a screen of their own. **TO CONFIRM** with the owner.
 
 ## Screen to endpoint map
 
-The design (v4) screens, and what each one calls.
+Design v3 (`d_36bf8a4c30df4df85fc9`) artboards, and what each one calls. The v4 screen numbers (`d_f72bf8c2fe6aea96b4c0`) stay in the first column, because the rules cite them.
 
-| Design screen | Calls |
+| Design (v3 artboard; v4 screen) | Calls |
 |---|---|
-| 1. Home (shop tiles, "Order again") | `GET /products`; `GET /orders` to reorder, then `POST /cart` with the same lines |
-| 2. Conference, and 2b. Conference with help chat | `GET /products?collection=conference`; `POST /help/messages` for the chat |
-| 3. Recruiting | `GET /products?collection=recruiting` |
-| 4. Marketing | `GET /products?collection=marketing` |
-| 5. General | `GET /products?collection=general` |
-| 6. Customer gifting (three bundles, custom request) | `GET /gifting/bundles`; `POST /gifting/requests` |
-| 7. Accessories | `GET /products?collection=accessories` |
-| 8.1 Orders: confirm your cart | `POST /cart`; `GET /cart/{id}`; `PATCH /cart/{id}` |
-| 8.2 Orders: your details (pre-filled) | `GET /me` for defaults; `sender` in `POST /orders` |
-| 8.3 Orders: recipient (all fields required) | `recipient` in `POST /orders`. An office address by a non-People-team user returns 422 with the purpose question. |
-| 8.4 Orders: date you need it by | `date_needed` in `POST /orders`. No ship date is chosen. |
-| 8.5 Orders: order placed (cancel window, contact) | `POST /orders` response; `POST /orders/{id}/cancel`; `GET /orders/{id}`; `POST /help/messages` for Contact |
-| 9. Help | `POST /help/messages` |
-| 10. Product page (N in stock, lead time, substitute) | `GET /products/{id}`; a 422 with "N in stock" from `POST /orders` |
-| 12. People team admin (KPIs, spend, stock, flags, office batch) | `GET /admin/kpis`; `GET /admin/spend`; `GET /admin/stock`; `GET /admin/flags`; `POST /admin/flags/{id}/decide`; `GET /admin/batch` |
-| Warehouse (tracking and stock sync) | `POST /webhooks/warehouse` |
+| Home: 1 (v4 1). Shop tiles; kit cards with "Order again" | `GET /products`; "Order again" adds the kit's lines with `POST /cart` or `PATCH /cart/{id}`, then opens the cart |
+| Shop by category: 2 (v4 2, 2b with help chat). Conference | `GET /products?collection=conference`; `POST /help/messages` for the chat |
+| Shop by category: 2 (v4 3). Recruiting | `GET /products?collection=recruiting` |
+| Shop by category: 2 (v4 4). Marketing | `GET /products?collection=marketing` |
+| Shop by category: 2 (v4 5). General | `GET /products?collection=general` |
+| Customer gifting: 5 (v4 6). Three bundles, custom request | `GET /gifting/bundles`; `POST /gifting/requests` |
+| Shop by category: 2 (v4 7). Accessories | `GET /products?collection=accessories` |
+| Checkout: 4 (v4 8.1 to 8.4). The five steps, cart to date | `POST /cart`; `GET /cart/{id}`; `PATCH /cart/{id}`; `GET /me` for the sender defaults; `recipient` in `POST /orders`, where an office address by a non-People-team user returns 422 with the purpose question; `date_needed` in `POST /orders`, and no ship date is chosen |
+| Order and help: 6 (v4 8.5 and 9). Order placed, cancel window, Contact, help | `POST /orders` response; `POST /orders/{id}/cancel`; `GET /orders/{id}`; `POST /help/messages` |
+| Product page: 3 (v4 10). N in stock, lead time, substitute | `GET /products/{id}`; a 422 with "N in stock" from `POST /orders` |
+| People team admin: 7 (v4 12). KPIs, spend, stock, flags, office batch: 9 | `GET /admin/kpis`; `GET /admin/spend`; `GET /admin/stock`; `GET /admin/flags`; `POST /admin/flags/{id}/decide`; `GET /admin/batch` |
+| Warehouse (tracking and stock sync), no artboard | `POST /webhooks/warehouse` |
 
 ## Code layout
 
@@ -255,6 +242,10 @@ app/
     warehouse.py      warehouse interface, stub client, demand sync
     help.py           help chat FAQ and escalation (stub)
     gifting.py        bundles and custom requests
+    onboarding.py     onboarding events, home office, starter kit drafts, approval, override, check-offs (added 17 Dec 2026)
+  routers/people.py   People team: employees, headcount, sheet import, onboarding, kits, tasks (added 17 Dec 2026)
+  services/sizes_sheet.py  sizes sheet import (STUB source: CSV) (added 17 Dec 2026)
+data/sizes_sheet.csv  sample sizes sheet (replaces data/sample_sizes.csv) (added 17 Dec 2026)
 seed.py               sample data: the six items, offices, users, sizes sheet, office stock, orders
 tests/                pytest suite
 ```

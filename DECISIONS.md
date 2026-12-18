@@ -5,7 +5,8 @@ Every rule in this build, where it comes from, and what still needs confirming.
 **Source keys**
 - **FP §n**: `docs/first-principles.md` in the people-ops case study, section n.
 - **Brief**: the build brief for this backend (phase one scope, API list, roles, flag default).
-- **Design v4**: the Blob design record `d_f72bf8c2fe6aea96b4c0` ("Cognition merch store: desktop design (v4)"), screens 1 to 12. Since 18 Dec 2026 the Home page follows v3 (`d_36bf8a4c30df4df85fc9`, artboard 1); see the section at the end.
+- **Design v3**: the Blob design record `d_36bf8a4c30df4df85fc9` ("Cognition merch store: desktop design (v3, Cognition items)"), artboards 1 Home, 2 Shop by category, 3 Product page, 4 Checkout, 5 Customer gifting, 6 Order and help, 7 People team admin, 9 People team office batch order. Since 18 Dec 2026 every page follows v3; see the last two sections.
+- **Design v4**: the earlier Blob design record `d_f72bf8c2fe6aea96b4c0` ("Cognition merch store: desktop design (v4)"), screens 1 to 12. Its screen numbers are kept in the citations below, because they are the source of those rules.
 - **Ours**: a choice made while building, where no source decides it. Each one is also listed under "To confirm".
 
 Items marked **TO CONFIRM** need an owner's decision. The code works with the value shown; change the setting or the rule when the answer comes in.
@@ -409,8 +410,8 @@ Not in the owner's list and kept as the build had it: a consent withdrawal still
 
 ## Added 18 Dec 2026: demo front end and size pre-fill
 
-- **Home follows v3** (`d_36bf8a4c30df4df85fc9`, artboard "1. Home"). The three kits are v3's names and contents. They are not the starter-kit rule, which is still "to confirm". "Order again" adds nothing in the demo: it says what the connected version would do.
-- **Shared left menu.** Every page shows the v3 menu: wordmark, nav and the featured item, in Geist. Sign-out and the Help chat button stay on every page except Home. Product pages still have no top bar, as v3 artboard 3 shows.
+- **Home follows v3** (`d_36bf8a4c30df4df85fc9`, artboard "1. Home"). The three kits are v3's names and contents. They are not the starter-kit rule, which is still "to confirm". "Order again" adds the kit's items to the basket and opens it (see 6A below).
+- **Shared left menu.** Every page shows the v3 menu: wordmark, nav and the featured item, in Geist. Sign-out and the Help chat button stay on every page except Home. Product pages have no top bar: the owner's 4A decision (18 Dec) uses the sidebar on every page, although v3 artboard 3 draws a top bar.
 - **Size pre-fill.** Size boxes start blank. A separate quantity field takes any total. From two up, the total spreads over the sizes in stock by the histogram below. One leaves the sizes blank. Editing a size sets the total to the sum. Typing a total spreads it again.
 - **Rule.** Parts are rounded by largest remainder, so they add up exactly to the total. An out-of-stock size gets nothing, and its share goes to the others. If stock cannot cover the total, the page says how many fit.
 - **Histogram. This is our assumption, not measured data.** It is built for a population of mostly engineers, who skew smaller: M and L carry most of an order, S and XL a few, and XS and XXL the fewest. Replace it with measured sizing data before any real use.
@@ -424,5 +425,42 @@ Not in the owner's list and kept as the build had it: a consent withdrawal still
 | XL | 18% |
 | XXL | 5% |
 
-- **Placeholders still in place.** "Photo to come" on every product, and the product description "Sample description: replace with final copy." No photos or copy have been provided.
-- **Stubs added.** The Home kit "Order again" buttons (`web/app.js`, `pageHome`) are a placeholder, pending kit sizes and quantities.
+- **Placeholders (changed 18 Dec 2026, see 4A).** "Photo to come" is gone. Each product shows the placeholder art already in the demo, the grey tile with its name, until the owner uploads photos. The product description is blank (it was "Sample description: replace with final copy."), and the product page shows no description line until the owner supplies copy.
+- **Order again (changed 18 Dec 2026, see 6A).** The Home kit buttons are no longer a stub. They add the kit's items to the basket.
+
+## Owner's decisions, 18 Dec 2026 (demo front end and docs)
+
+The owner's decisions for this round. Each row says where it is applied.
+
+| # | Decision | Applied in |
+|---|---|---|
+| 3B | The Admin link stays visible on Home for managers and the People team. No change. | `web/app.js` (`decorateShell`), unchanged |
+| 4A | Every page moves to the Home standard: the same left menu as Home (wordmark, nav order, featured item), the same type scale and spacing, no "Photo to come" or "Sample description" text, and the placeholder art already in the demo for photos. Checked in a browser at 1440 by 900 against the v3 artboards. | `web/style.css` (the `.v3` rules, scoped to every page); `web/app.js` (product, cart, collection, gifting, order, orders, help and admin markup); `seed.py` (blank product description). See the 4A notes below. |
+| 5A | README.md and DECISIONS.md describe design v3 (`d_36bf8a4c30df4df85fc9`) rather than v4. The starter kit contents are stated as v3 shows them: Conference kit, Campus recruiting kit, New starter kit. The duplicate "Code layout" heading in README is removed. Every source citation is kept. | `README.md`; this file |
+| 6A | "Order again" on a Home kit card adds that kit's items to the cart (one cart per person) and opens the cart. It no longer says "not connected". | `web/app.js` (`HOME_KITS`, `kitLines`, `orderAgain`) |
+| 7A | A flagged order's card shows "Message <team> manager", which prepares a Slack message to the manager of the team that ordered. It replaces "Slack orderer". The popup title and text match. The People team does not contact the orderer. | `web/app.js` (`pageAdmin`, flag cards) |
+| 8A | The cart reminder is phase one: a Slack reminder before 5:00 PM local time, with "Don't remind me again" and "Yes, checkout". The demo sends nothing and shows a banner on the cart page, labelled "Demo: reminder sent by Slack in the live version". | `web/app.js` (`pageCart`); `docs/first-principles.md` section 11 (see the note on section 22 below) |
+
+**4A, page by page (1440 by 900, checked in a browser against the v3 artboards).**
+- *Home*: unchanged in layout; the scope of its styles moved from `.home` to `.v3`, so the same type, buttons, cards and tiles apply on every page.
+- *Product* (artboard 3): the placeholder art on the left, with the product name; the SKU, name, colour pills, quantity, size table and "Add to basket" on the right. The line "You can order anything in stock..." from the artboard is the page's note. The layout is side by side, not a top bar: the owner's sidebar decision. The sidebar and the artboard's top bar differ; the sidebar wins.
+- *Cart and checkout steps 1 to 4* (artboard 4 is a three-step checkout; the five steps stay): the same cards, inputs and buttons; the demo banner for 8A on the cart page. Recipient and date keep their fields and calendar.
+- *Order placed and order page* (artboard 6): the same cards and tables; the cancel window, tracking, items, sender and recipient keep their order. Layout is one column, not the artboard's two.
+- *Orders list*: the Home table style.
+- *Collection pages* (artboard 2): the Home tiles, with the placeholder art and the stock pill.
+- *Customer gifting* (artboard 5): the Home cards; the repeated "Kit n" eyebrow is removed, the heading stays.
+- *Help* (artboard 6): the chat and the escalation button, in the same cards.
+- *Admin* (artboards 7 and 9): the same cards and tables; the flag card's button is 7A.
+
+**Open items, not decided.** The owner's pending answers, recorded as questions only. Nothing has been built or decided for them.
+1. Preview visibility (owner's question 1, pending).
+2. Sign-in and Help chat on Home (owner's question 2, pending).
+9. Tracking heads-up phase (owner's question 9, pending).
+10. Arrival email phase (owner's question 10, pending).
+11. Who may approve a flagged order by reaction (owner's question 11, pending). Phase one: flagged orders go through with no approval step.
+12. Ship to venue (owner's question 12, pending).
+
+**Notes.**
+- Section 22 of the first-principles document is not in this repository. This repository's `docs/first-principles.md` has sections 0 to 12. The phase-one cart reminder is recorded in its section 11 as the matching item, and the owner's section 22 item 11 needs the same wording in the case study's copy.
+- The sample-data flags: the sample flag (MRC-2002, Recruiting) sends its follow-up to the Recruiting manager, and the People team queue receives the flag itself, as the phase-one rule sets. No sample flag is a People team follow-up, so no sample data changed for 7A.
+- Data created before this change keeps the old description text. Run `python seed.py --reset` to clear it.

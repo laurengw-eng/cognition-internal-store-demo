@@ -5,7 +5,7 @@ Every rule in this build, where it comes from, and what still needs confirming.
 **Source keys**
 - **FP §n**: `docs/first-principles.md` in the people-ops case study, section n.
 - **Brief**: the build brief for this backend (phase one scope, API list, roles, flag default).
-- **Design v4**: the Blob design record `d_f72bf8c2fe6aea96b4c0` ("Cognition merch store: desktop design (v4)"), screens 1 to 12.
+- **Design v4**: the Blob design record `d_f72bf8c2fe6aea96b4c0` ("Cognition merch store: desktop design (v4)"), screens 1 to 12. Since 18 Dec 2026 the Home page follows v3 (`d_36bf8a4c30df4df85fc9`, artboard 1); see the section at the end.
 - **Ours**: a choice made while building, where no source decides it. Each one is also listed under "To confirm".
 
 Items marked **TO CONFIRM** need an owner's decision. The code works with the value shown; change the setting or the rule when the answer comes in.
@@ -406,3 +406,23 @@ First-principles.md section 24 holds the owner's wording. This table says where 
 
 Not in the owner's list and kept as the build had it: a consent withdrawal still declines an open draft (the system acts on consent, not the People team). Kit contents are unchanged (section 22, item 5).
 
+
+## Added 18 Dec 2026: demo front end and size pre-fill
+
+- **Home follows v3** (`d_36bf8a4c30df4df85fc9`, artboard "1. Home"). The three kits are v3's names and contents. They are not the starter-kit rule, which is still "to confirm". "Order again" adds nothing in the demo: it says what the connected version would do.
+- **Shared left menu.** Every page shows the v3 menu: wordmark, nav and the featured item, in Geist. Sign-out and the Help chat button stay on every page except Home. Product pages still have no top bar, as v3 artboard 3 shows.
+- **Size pre-fill.** Size boxes start blank. A separate quantity field takes any total. From two up, the total spreads over the sizes in stock by the histogram below. One leaves the sizes blank. Editing a size sets the total to the sum. Typing a total spreads it again.
+- **Rule.** Parts are rounded by largest remainder, so they add up exactly to the total. An out-of-stock size gets nothing, and its share goes to the others. If stock cannot cover the total, the page says how many fit.
+- **Histogram. This is our assumption, not measured data.** It is built for a population of mostly engineers, who skew smaller: M and L carry most of an order, S and XL a few, and XS and XXL the fewest. Replace it with measured sizing data before any real use.
+
+| Size | Share |
+|---|---|
+| XS | 5% |
+| S | 15% |
+| M | 30% |
+| L | 27% |
+| XL | 18% |
+| XXL | 5% |
+
+- **Placeholders still in place.** "Photo to come" on every product, and the product description "Sample description: replace with final copy." No photos or copy have been provided.
+- **Stubs added.** The Home kit "Order again" buttons (`web/app.js`, `pageHome`) are a placeholder, pending kit sizes and quantities.

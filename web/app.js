@@ -257,6 +257,8 @@
         "</div></aside>"
     );
     var main = byId("main");
+    // Every page says what it is: a wireframe demo, not the company's website.
+    document.body.insertAdjacentHTML("beforeend", '<p class="demo-note" role="note">This is not an actual Cognition website. This was a wireframe demo.</p>');
     main.insertAdjacentHTML(
       "beforebegin",
       '<aside class="help-panel" id="help-panel" aria-label="Help chat">' +

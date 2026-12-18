@@ -6,9 +6,18 @@ This is a demo, built and iterated on for my portfolio. It shows the thinking be
 
 - Rules and their sources: [DECISIONS.md](DECISIONS.md)
 - Source of the rules: `docs/first-principles.md` in the people-ops case study (sections 6 to 11)
-- Design: Blob design record `d_f72bf8c2fe6aea96b4c0`, "Cognition merch store: desktop design (v4)"
+- Design: the Home page follows Blob design record `d_36bf8a4c30df4df85fc9`, "Cognition merch store: desktop design (v3, Cognition items)", artboard "1. Home". The other screens are still drawn from v4, `d_f72bf8c2fe6aea96b4c0`.
 
 No Stripe checkout is built. Orders go to team budgets, not cards.
+
+## The case in brief
+
+- **Problem.** Staff order merch for events, recruiting and marketing. Without a shared rule set, stock is wrong at checkout, large orders arrive unchecked, and the People team has no view of who orders what.
+- **What the build shows.** The rules that fix that, as working code with tests: stock that holds at checkout, the office rule, flags for large orders, a cancel window, ship-by dates in business days, and onboarding for starter kits.
+- **How the decisions were made.** Each rule cites its source in [DECISIONS.md](DECISIONS.md). Anything not yet confirmed is marked "to confirm".
+- **What is real and what is not.** The rules and the API are real and tested (see Tests). Everything that would touch another system is a stub, listed under "What is stubbed". Payments are out of scope.
+- **Front end.** A clickable demo in `web/`. Home follows design v3. The other pages share the v3 left menu, but the product page has no top bar, and copy and photos are still placeholders.
+- **Still open.** Starter-kit contents, processing and transit days, and the managers' access level are to confirm.
 
 ## Clickable demo (web/)
 
@@ -184,7 +193,7 @@ A member's row is found by their email. The sheet has no email column, so a shee
 
 The design (`d_f72bf8c2fe6aea96b4c0`, screen 12, "People team admin") has a panel for the office batch, with a "Headcount was last confirmed 14 July 2026" banner and an "Open headcount sheet" button. The onboarding events map to it like this: a sizes-sheet row or an onboarding event updates the `employees` table, which fills the batch's counts and moves its headcount date forward. The batch's stale banner reads the same date. The sheet import is what "Open headcount sheet" leads to. Screen 12 has no onboarding panel: the to-do list, the kit approval queue and the tasks are new, and they need a place on that screen or a screen of their own. **TO CONFIRM** with the owner.
 
-## Code layout
+## Code layout: added 17 Dec 2026
 
 Added 17 Dec 2026:
 

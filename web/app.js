@@ -254,7 +254,7 @@
     main.insertAdjacentHTML(
       "beforebegin",
       '<aside class="help-panel" id="help-panel" aria-label="Help chat">' +
-        '<div class="btn-row" style="justify-content:space-between"><span class="eyebrow">Help chat · phase one</span>' +
+        '<div class="btn-row" style="justify-content:space-between"><span class="eyebrow"><img class="bot-avatar" src="assets/help-bot.png" alt="" width="36" height="36"> Help chat · phase one</span>' +
         '<button type="button" class="btn secondary small" id="help-close">Close</button></div>' +
         '<div class="help-thread" id="help-thread"></div>' +
         '<div class="btn-row"><button type="button" class="btn secondary small" id="help-escalate">Pass to the People team</button></div>' +
@@ -1089,7 +1089,7 @@
           }).join("") + "</div>"
         : "";
       var tag = m.escalated ? '<span class="tag">Passed to the People team</span>' : "";
-      return '<div class="bubble">' + esc(m.text) + tag + "</div>" + chips;
+      return '<div class="bubble-row"><img class="bot-avatar" src="assets/help-bot.png" alt="" width="28" height="28"><div class="bubble">' + esc(m.text) + tag + "</div></div>" + chips;
     }).join("");
   }
 
@@ -1197,7 +1197,7 @@
             var team = c.sender_team || "the ordering team";
             var missing = (c.missing || []).length ? '<span class="stock-msg">Missing: ' + esc(c.missing.join(", ")) + "</span>" : "";
             return (
-              '<div class="card"><p class="eyebrow">' + esc(f.order_ref) + " · " + esc(team) + "</p>" +
+              '<div class="card"><img class="flag-bot" src="assets/flag-bot.webp" alt="" width="64"><p class="eyebrow">' + esc(f.order_ref) + " · " + esc(team) + "</p>" +
               "<h3>" + breaches + "</h3>" +
               '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
               (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +

@@ -433,3 +433,9 @@ p { margin: 0; }
   .summary { width: 100%; }
   .calendar { width: 100%; }
 }
+
+/* Devin bots: the Help chat (Chief of Staff bot) and flag cards (yellow Product Engineer bot). */
+.bot-avatar { width: 36px; height: 36px; object-fit: contain; flex: none; vertical-align: middle; }
+.bubble-row { display: flex; gap: 8px; align-items: flex-start; }
+.flag-bot { width: 64px; height: auto; display: block; margin-bottom: 8px; }
+

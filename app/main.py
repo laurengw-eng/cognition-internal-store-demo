@@ -46,15 +46,20 @@ def _seed_demo_if_empty(engine, settings: Settings) -> None:
         return
     from sqlalchemy import func, select
 
-    from app.models import Product
+    from app.db import reset_db
+    from app.models import Product, User
 
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from seed import seed_all  # the same demo data as `python seed.py`
 
     factory = make_session_factory(engine)
     with factory() as session:
-        if session.scalar(select(func.count(Product.id))):
-            return
+        complete = session.scalar(select(func.count(Product.id))) and session.scalar(select(func.count(User.id)))
+    if complete:
+        return
+    # Missing products or demo users (a partly seeded database): start clean, then seed.
+    reset_db(engine)
+    with factory() as session:
         seed_all(session, settings)
         session.commit()
 

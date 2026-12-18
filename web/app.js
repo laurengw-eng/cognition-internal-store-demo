@@ -241,12 +241,10 @@
       var active = n.href === current;
       return '<a href="' + n.href + '"' + (active ? ' class="active" aria-current="page"' : "") + ">" + esc(n.label) + "</a>";
     }).join("");
-    // Home follows the v3 layout: a wordmark instead of the symbol, and only the featured item in the footer.
+    // The v3 left menu on every page: the wordmark, and the featured item in the footer (filled in once the catalogue loads).
     var isHome = document.body.getAttribute("data-page") === "home";
-    var brand = isHome
-      ? '<a class="brand" href="index.html">Cognition <span>Merch</span></a>'
-      : '<a href="index.html" aria-label="Cognition home"><img class="logo" src="brand-symbol.svg" alt="Cognition" width="22" height="22"></a>';
-    var featured = isHome ? '<div class="featured" id="featured"></div>' : "";
+    var brand = '<a class="brand" href="index.html">Cognition <span>Merch</span></a>';
+    var featured = '<div class="featured" id="featured"></div>';
     app.insertAdjacentHTML(
       "afterbegin",
       '<aside class="sidebar" aria-label="Main navigation">' +
@@ -480,17 +478,21 @@
     );
   }
 
+  // The featured item in the left menu, on every page.
+  function fillFeatured(cat) {
+    var el = byId("featured");
+    if (!el || !cat) return;
+    var item = cat.bySlug[HOME_FEATURED.slug];
+    el.innerHTML =
+      '<span class="home-mono">FEATURED</span>' +
+      (item ? '<a href="product.html?id=' + item.id + '">' + esc(HOME_FEATURED.name) + "</a>" : esc(HOME_FEATURED.name));
+  }
+
   function pageHome(main) {
     return loadCatalogue().then(function (cat) {
       var rank = function (p) { var i = HOME_SHOP_ORDER.indexOf(p.slug); return i < 0 ? HOME_SHOP_ORDER.length : i; };
       var shop = cat.products.slice().sort(function (a, b) { return rank(a) - rank(b); });
       var featured = cat.bySlug[HOME_FEATURED.slug];
-      var featuredEl = byId("featured");
-      if (featuredEl) {
-        featuredEl.innerHTML =
-          '<span class="home-mono">FEATURED</span>' +
-          (featured ? '<a href="product.html?id=' + featured.id + '">' + esc(HOME_FEATURED.name) + "</a>" : esc(HOME_FEATURED.name));
-      }
       var kits = HOME_KITS.map(function (kit, i) {
         return (
           '<div class="home-card home-kit">' +
@@ -1483,6 +1485,7 @@
 
   function start() {
     var page = document.body.getAttribute("data-page");
+    document.body.classList.add("v3");
     if (page === "signin") return pageSignin();
 
     if (!getEmail()) return (location.href = "signin.html");
@@ -1501,7 +1504,8 @@
       refreshCart();
       var run = PAGES[page];
       if (!run) return renderInto(main, errorNotice("This page is not part of the demo."));
-      return loadCatalogueSafely().then(function () {
+      return loadCatalogueSafely().then(function (cat) {
+        fillFeatured(cat);
         return run(main);
       });
     }).catch(function (error) {

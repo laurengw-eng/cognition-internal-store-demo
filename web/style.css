@@ -3,19 +3,19 @@
    otherwise the fallbacks below are used. No font files are shipped with this demo. */
 
 :root {
-  --bg: #f2f2f2;
+  --bg: #f7f6f5;
   --card: #ffffff;
-  --ink: #000000;
+  --ink: #0a0a0a;
   --ink-soft: #191919;
-  --muted: #6e6e6d;
-  --line: #dedcd9;
+  --muted: #6b6b6b;
+  --line: #dcdad7;
   --row-line: #1919191f;
   --blue: #1e02f5;
   --chat: #f7f6f5;
   --grey-bubble: #ececec;
-  --sans: nbInternational, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --sans: Geist, "Helvetica Neue", Arial, system-ui, sans-serif;
   --serif: stkBureauSerif, Georgia, "Times New Roman", serif;
-  --mono: GeistMono, ui-monospace, Menlo, Consolas, monospace;
+  --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -456,26 +456,26 @@ p { margin: 0; }
   font-display: swap;
 }
 
-.home {
+.v3 {
   background: #f7f6f5;
   color: #0a0a0a;
   font-family: Geist, system-ui, sans-serif;
   font-size: 15px;
 }
-.home .sidebar { width: 240px; padding: 28px 0; gap: 4px; background: #f7f6f5; border-right-color: #dcdad7; }
-.home .brand { padding: 0 28px 24px; font-size: 17px; font-weight: 600; text-decoration: none; color: #0a0a0a; }
-.home .brand span { font-weight: 400; color: #6b6b6b; }
-.home .nav a { font-size: 15px; line-height: normal; padding: 10px 28px; border-left: 0; color: #0a0a0a; }
-.home .nav a:hover { text-decoration: none; }
-.home .nav a.active { background: #ebe9e6; font-weight: 600; border-left: 0; color: #0a0a0a; }
-.home .sidebar-foot { gap: 12px; padding: 16px 28px 0; border-top: 1px solid #dcdad7; }
-.home .featured { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
-.home .featured a { font-size: 15px; font-weight: 500; color: #0a0a0a; text-decoration: none; }
-.home .featured a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.home .help-toggle { font-size: 15px; padding: 0; }
-.home .help-toggle svg { width: 18px; height: 18px; }
+.v3 .sidebar { width: 240px; padding: 28px 0; gap: 4px; background: #f7f6f5; border-right-color: #dcdad7; }
+.v3 .brand { padding: 0 28px 24px; font-size: 17px; font-weight: 600; text-decoration: none; color: #0a0a0a; }
+.v3 .brand span { font-weight: 400; color: #6b6b6b; }
+.v3 .nav a { font-size: 15px; line-height: normal; padding: 10px 28px; border-left: 0; color: #0a0a0a; }
+.v3 .nav a:hover { text-decoration: none; }
+.v3 .nav a.active { background: #ebe9e6; font-weight: 600; border-left: 0; color: #0a0a0a; }
+.v3 .sidebar-foot { gap: 12px; padding: 16px 28px 0; border-top: 1px solid #dcdad7; }
+.v3 .featured { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.v3 .featured a { font-size: 15px; font-weight: 500; color: #0a0a0a; text-decoration: none; }
+.v3 .featured a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.v3 .help-toggle { font-size: 15px; padding: 0; }
+.v3 .help-toggle svg { width: 18px; height: 18px; }
 
-.home .main { padding: 40px 48px 24px; gap: 32px; min-height: 100vh; }
+.v3 .main { padding: 40px 48px 24px; gap: 32px; min-height: 100vh; }
 .home .home-head { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
 .home h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.02em; font-weight: 500; }
 .home .home-basket {

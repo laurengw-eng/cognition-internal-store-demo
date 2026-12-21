@@ -772,30 +772,11 @@
     return parts.join(", ");
   }
 
-  // Find substitute: in-stock items of the same kind, as a short list. The same kind is the same size kind (apparel or
-  // one size) in a shared collection; the same product's other in-stock items rank first, then the same size. Demo: the
-  // shopper picks; nothing is added to the basket and nothing is substituted for them.
-  var SUBSTITUTE_LIMIT = 6;
+  // Find substitute: in-stock items of the same category, as a short list (web/substitutes.js sets the order and the
+  // limit). Demo: the shopper picks; nothing is added to the basket and nothing is substituted for them.
   function showSubstitutes(cat, product, variant) {
-    var sameKind = cat.products.filter(function (p) {
-      if (p.id === product.id) return true;
-      if (p.size_kind !== product.size_kind) return false;
-      return (p.collections || []).some(function (c) { return (product.collections || []).indexOf(c) >= 0; });
-    });
-    var picks = [];
-    sameKind.forEach(function (p) {
-      (p.variants || []).forEach(function (v) {
-        if (v.sku === variant.sku || v.available <= 0) return;
-        // The same size comes first, then the same product: a missing XL is best replaced by an XL.
-        var sameSize = v.size === variant.size;
-        var rank = sameSize ? (p.id === product.id ? 0 : 1) : (p.id === product.id ? 2 : 3);
-        picks.push({ rank: rank, product: p, variant: v });
-      });
-    });
-    picks.sort(function (a, b) {
-      return a.rank - b.rank || a.product.name.localeCompare(b.product.name) || a.variant.sku.localeCompare(b.variant.sku);
-    });
-    var list = picks.slice(0, SUBSTITUTE_LIMIT).map(function (x) {
+    var picks = window.CogSubstitutes.substitutesFor(cat.products, product, variant);
+    var list = picks.map(function (x) {
       return '<li><a href="product.html?id=' + x.product.id + '">' + esc(variantLabel(x.product, x.variant)) + "</a>" +
         '<span class="mono">' + x.variant.available + " in stock</span></li>";
     }).join("");

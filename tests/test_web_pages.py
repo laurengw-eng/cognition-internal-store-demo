@@ -67,7 +67,18 @@ def test_api_routes_are_not_shadowed_by_the_pages(client):
 def test_home_calls_products(client):
     products = client.get("/api/products", headers=H(MEMBER)).json()
     assert sorted(p["name"] for p in products) == sorted(
-        ["Devin otter plush", "Hoodie", "Crew neck", "T-shirt", "Denim hat", "Drink bottle"]
+        [
+            "Devin otter plush",
+            "Hoodie",
+            "Crew neck",
+            "T-shirt",
+            "Denim hat",
+            "Drink bottle",
+            "Puffer vest",
+            "Puffer jacket",
+            "Tote bag",
+            "Backpack",
+        ]
     )
 
 

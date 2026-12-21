@@ -13,10 +13,22 @@ def test_every_api_call_needs_a_known_user(client):
     assert client.get("/api/products", headers=H("nobody@example.com")).status_code == 401
 
 
-def test_catalogue_has_six_products_and_no_prices_for_members(client):
+def test_catalogue_lists_every_product_and_no_prices_for_members(client):
     products = client.get("/api/products", headers=H(MEMBER)).json()
+    # The six design items, then the four the owner added on 20 Dec 2026.
     assert sorted(p["name"] for p in products) == sorted(
-        ["Devin otter plush", "Hoodie", "Crew neck", "T-shirt", "Denim hat", "Drink bottle"]
+        [
+            "Devin otter plush",
+            "Hoodie",
+            "Crew neck",
+            "T-shirt",
+            "Denim hat",
+            "Drink bottle",
+            "Puffer vest",
+            "Puffer jacket",
+            "Tote bag",
+            "Backpack",
+        ]
     )
     hoodie = next(p for p in products if p["name"] == "Hoodie")
     detail = client.get(f"/api/products/{hoodie['id']}", headers=H(MEMBER)).json()
@@ -40,6 +52,11 @@ def test_home_shop_lines_match_design_v3(client):
         "T-shirt": "Black · CG-TEE-BLK",
         "Denim hat": "Washed denim · CG-HAT-DNM",
         "Drink bottle": "Steel · CG-BTL-STL",
+        # Added 20 Dec 2026 (owner): not in design v3, so their lines are pinned here as the catalogue has them.
+        "Puffer vest": "Black · CG-PVEST-BLK",
+        "Puffer jacket": "Black · CG-PJKT-BLK",
+        "Tote bag": "Natural · CG-TOTE-NAT",
+        "Backpack": "Black · CG-PACK-BLK",
     }
 
 
@@ -52,7 +69,16 @@ def test_people_team_sees_unit_cost(client):
 
 def test_collection_filter(client):
     recruiting = client.get("/api/products", params={"collection": "recruiting"}, headers=H(MEMBER)).json()
-    assert {p["name"] for p in recruiting} == {"Hoodie", "Crew neck", "T-shirt", "Denim hat"}
+    assert {p["name"] for p in recruiting} == {
+        "Hoodie",
+        "Crew neck",
+        "T-shirt",
+        "Denim hat",
+        "Puffer vest",
+        "Puffer jacket",
+        "Tote bag",
+        "Backpack",
+    }
 
 
 def test_profile_gives_sender_defaults(client):

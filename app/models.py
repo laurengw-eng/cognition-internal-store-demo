@@ -44,6 +44,8 @@ class Product(Base):
     name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text, default="")
     collections: Mapped[list] = mapped_column(JSON, default=list)  # e.g. ["conference", "recruiting"]
+    # The kind of item, for "Find substitute": tops, outerwear, bags, headwear, drinkware, plush, ...
+    category: Mapped[str] = mapped_column(String(30))
     gear_class: Mapped[str] = mapped_column(String(30), default="merch")
     size_kind: Mapped[str] = mapped_column(String(20))  # "apparel" or "one_size"
     # STUB: no photos yet. First-principles.md section 8: default is company-owned photos. DECISIONS.md.

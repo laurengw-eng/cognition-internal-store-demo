@@ -58,7 +58,14 @@ def product_summary(product: Product, user: User) -> dict[str, Any]:
         "counts_only": counts_only,
     }
     if not counts_only:
-        out.update({"collections": product.collections, "size_kind": product.size_kind, "image_url": product.image_url})
+        out.update(
+            {
+                "collections": product.collections,
+                "category": product.category,
+                "size_kind": product.size_kind,
+                "image_url": product.image_url,
+            }
+        )
     return out
 
 

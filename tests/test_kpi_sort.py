@@ -91,7 +91,15 @@ def test_kpis_endpoint_roles(client):
 def test_conference_gear_shows_counts_only_to_members(client, db):
     from app.models import Product, Variant
 
-    gear = Product(slug="tablecloth", name="Tablecloth", collections=["conference"], gear_class="conference_gear", size_kind="one_size", active=True)
+    gear = Product(
+        slug="tablecloth",
+        name="Tablecloth",
+        category="home",
+        collections=["conference"],
+        gear_class="conference_gear",
+        size_kind="one_size",
+        active=True,
+    )
     gear.variants.append(Variant(sku="CG-GEAR-CLOTH", colour=None, size="One size", on_hand=7, reserved=0, unit_cost_cents=900))
     db.add(gear)
     db.commit()

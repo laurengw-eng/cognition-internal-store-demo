@@ -5,7 +5,7 @@ Usage (from this folder):
     python seed.py --reset    # drop every table, then seed
 
 Everything here is invented sample data, except the six product names, which come from
-the design brief. Stock counts, costs, the office address, people and orders are all
+the design brief. The four products added on 20 Dec 2026 are the owner's. Stock counts, costs, the office address, people and orders are all
 placeholders. Replace them before any real use.
 """
 
@@ -83,11 +83,13 @@ def _one_size(sku: str, colour: str | None, on_hand: int, cost: int) -> dict:
     return {"sku": sku, "colour": colour, "size": ONE_SIZE, "on_hand": on_hand, "unit_cost_cents": cost, "substitute_sku": None}
 
 
-# The six Cognition items (brief). Collections follow the design's screens (v4).
+# The six Cognition items (brief), then four added by the owner (20 Dec 2026) so that "Find substitute" can match
+# a whole category. Collections follow the design's screens (v4). Category: the kind of item, which substitutes share.
 PRODUCTS: list[dict] = [
     {
         "slug": "devin-otter-plush",
         "name": "Devin otter plush",
+        "category": "plush",
         "size_kind": "one_size",
         "collections": ["home", "conference", "marketing"],
         "variants": [_one_size("CG-OTTER-01", None, 96, 1400)],
@@ -95,6 +97,7 @@ PRODUCTS: list[dict] = [
     {
         "slug": "hoodie",
         "name": "Hoodie",
+        "category": "tops",
         "size_kind": "apparel",
         "collections": ["home", "conference", "recruiting", "marketing"],
         "variants": _apparel(
@@ -107,6 +110,7 @@ PRODUCTS: list[dict] = [
     {
         "slug": "crew-neck",
         "name": "Crew neck",
+        "category": "tops",
         "size_kind": "apparel",
         "collections": ["conference", "recruiting"],
         "variants": _apparel("CREW", [("Black", "BLK")], cost=2600),
@@ -114,6 +118,7 @@ PRODUCTS: list[dict] = [
     {
         "slug": "t-shirt",
         "name": "T-shirt",
+        "category": "tops",
         "size_kind": "apparel",
         "collections": ["recruiting", "general"],
         "variants": _apparel("TEE", [("Black", "BLK"), ("White", "WHT")], cost=1100, on_hand=200),
@@ -121,6 +126,7 @@ PRODUCTS: list[dict] = [
     {
         "slug": "denim-hat",
         "name": "Denim hat",
+        "category": "headwear",
         "size_kind": "one_size",
         "collections": ["recruiting", "accessories"],
         "variants": [
@@ -132,9 +138,49 @@ PRODUCTS: list[dict] = [
     {
         "slug": "drink-bottle",
         "name": "Drink bottle",
+        "category": "drinkware",
         "size_kind": "one_size",
         "collections": ["general", "accessories", "conference"],
         "variants": [_one_size("CG-BTL-STL", "Steel", 14, 1800)],
+    },
+    # Added by the owner, 20 Dec 2026. The stock counts are placeholders, like the rest.
+    {
+        "slug": "puffer-vest",
+        "name": "Puffer vest",
+        "category": "outerwear",
+        "size_kind": "apparel",
+        "collections": ["conference", "recruiting"],
+        # Medium in black is out, so its product page offers "Find substitute" (the puffer jacket is the match).
+        "variants": _apparel(
+            "PVEST",
+            [("Black", "BLK"), ("Navy", "NVY")],
+            cost=4200,
+            overrides={"CG-PVEST-BLK-M": 0},
+        ),
+    },
+    {
+        "slug": "puffer-jacket",
+        "name": "Puffer jacket",
+        "category": "outerwear",
+        "size_kind": "apparel",
+        "collections": ["conference", "recruiting"],
+        "variants": _apparel("PJKT", [("Black", "BLK")], cost=6400),
+    },
+    {
+        "slug": "tote-bag",
+        "name": "Tote bag",
+        "category": "bags",
+        "size_kind": "one_size",
+        "collections": ["conference", "recruiting"],
+        "variants": [_one_size("CG-TOTE-NAT", "Natural", 60, 1400)],
+    },
+    {
+        "slug": "backpack",
+        "name": "Backpack",
+        "category": "bags",
+        "size_kind": "one_size",
+        "collections": ["conference", "recruiting"],
+        "variants": [_one_size("CG-PACK-BLK", "Black", 40, 3200)],
     },
 ]
 
@@ -174,6 +220,7 @@ def seed_catalogue(session: Session) -> None:
         product = Product(
             slug=item["slug"],
             name=item["name"],
+            category=item["category"],
             description="",  # no copy yet: the product page shows no description until the owner supplies one
             collections=item["collections"],
             gear_class="merch",

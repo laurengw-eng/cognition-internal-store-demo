@@ -20,7 +20,7 @@ from app.schemas import ReconciliationDecisionIn
 from app.services import reconciliation
 from app.services.batch import build_office_batch
 from app.services.kpis import kpis, month_over_month_pct, spend_funding_report, spend_report, stock_board
-from app.views import flag_out, order_out, reconciliation_out
+from app.views import admin_order_out, flag_out, order_out, reconciliation_out
 
 router = APIRouter(prefix="/admin", tags=["people team admin"])
 
@@ -102,6 +102,22 @@ def list_flags(
     if user.role == ROLE_MANAGER:
         stmt = stmt.where(Order.sender_team == user.team)
     return [flag_out(f, user) for f in session.scalars(stmt).all()]
+
+
+@router.get("/orders/{order_id}")
+def get_order_detail(
+    order_id: int,
+    user: User = Depends(MANAGER_OR_PEOPLE),
+    session: Session = Depends(get_session),
+) -> dict:
+    """One order for a flag's detail page, read only. A manager sees only orders from their own team, without the
+    street address; the People team sees every order, with it. Members are refused by the role check."""
+    order = session.get(Order, order_id)
+    if order is None:
+        raise ApiError(404, {"message": "Order not found."})
+    if user.role == ROLE_MANAGER and order.sender_team != user.team:
+        raise ApiError(403, {"message": "You can only see orders from your own team."})
+    return admin_order_out(order, user)
 
 
 @router.get("/batch")

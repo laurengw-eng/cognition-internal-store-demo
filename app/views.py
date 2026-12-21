@@ -171,6 +171,7 @@ def flag_out(flag: Flag, user: User) -> dict[str, Any]:
         context["location"] = {k: v for k, v in context["location"].items() if k != "address"}
     out: dict[str, Any] = {
         "id": flag.id,
+        "order_id": flag.order_id,
         "order_ref": flag.order.ref,
         "status": flag.status,
         "threshold": flag.threshold,
@@ -179,6 +180,48 @@ def flag_out(flag: Flag, user: User) -> dict[str, Any]:
         "created_at": flag.created_at.isoformat(),
     }
     return out
+
+
+def admin_order_out(order: Order, user: User) -> dict[str, Any]:
+    """One order, read only, for a flag's detail (Admin page for the People team, Team page for managers).
+
+    Items and quantities as placed, the team, purpose, dates, headcount, the recipient's name, city and location type,
+    status, tracking and the flag. The People team also gets the recipient's street address; a manager does not, and
+    the key is left out rather than blanked. Names, contacts and costs are not on this view.
+    """
+    recipient: dict[str, Any] = {
+        "name": order.recipient_name,
+        "city": order.recipient_city,
+        "location_type": order.recipient_location_type,
+    }
+    if _is_people_team(user):
+        recipient["address"] = order.recipient_address
+    flag = order.flag
+    return {
+        "id": order.id,
+        "ref": order.ref,
+        "status": order.status,
+        "sender_team": order.sender_team,
+        "purpose": order.purpose,
+        "headcount": order.headcount,
+        "date_needed": order.date_needed.isoformat(),
+        "ship_by": order.ship_by.isoformat() if order.ship_by else None,
+        "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+        "lines": [
+            {
+                "sku": line.variant.sku,
+                "product": line.variant.product.name,
+                "colour": line.variant.colour,
+                "size": line.variant.size,
+                "quantity": line.quantity,
+            }
+            for line in order.lines
+        ],
+        "recipient": recipient,
+        "tracking_number": order.tracking_number,
+        "carrier": order.carrier,
+        "flag": None if flag is None else {"status": flag.status, "threshold": flag.threshold, "breaches": flag.breaches},
+    }
 
 
 def me_out(user: User) -> dict[str, Any]:

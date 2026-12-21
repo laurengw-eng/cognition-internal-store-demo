@@ -507,3 +507,10 @@ The owner's decision: orders go through automatically. Large orders are flagged 
 - **Kept.** `GET /api/admin/flags`: the People team sees every flag, and a manager sees only their own team's flags, with no address. The Team page and the People team's Admin page show each flag as "For visibility. No action needed."
 - **Not built.** The merch Slack channel the owner named. No Slack message is sent in this build, so the flag reaches the People team's queue and the manager by email in the outbox, as before. Ours: when the channel is connected, the flag notice is the message to post.
 - **Open.** The sample data's flag follow-up (7A, 18 Dec 2026) still routes to the team's manager, now for visibility only. Whether managers should keep the flag at all is for the owner.
+
+## Added 21 Dec 2026: the flagged order's detail (read only)
+
+- **The page.** Each flag on the Team page (managers) and the Admin page (People team) has a View order link to `admin-order.html?id=<order id>`. The flag carries its `order_id` (`GET /api/admin/flags`). The page is read only: no edit, no cancel, no approve.
+- **The route.** `GET /api/admin/orders/{id}` (`app/routers/admin.py`, `admin_order_out` in `app/views.py`). The People team and managers may call it; members are refused (403). A manager is refused for an order from another team (403), and for an order of their own team sees the same fields without the recipient's street address (the key is left out).
+- **What is shown.** Items and quantities, the ordering team, status, purpose, headcount, needed-by and ship-by dates, the recipient's name, city and location type, tracking, and the flag's breaches. *Ours:* the orderer's name and email, the recipient's contact, and costs are not on this view, since the owner's list did not name them. *TO CONFIRM:* whether the People team should see the orderer and the contact here.
+- **Unchanged.** The flag notice text, which still holds no street address and no approval.

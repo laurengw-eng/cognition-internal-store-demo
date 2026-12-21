@@ -1535,7 +1535,8 @@
               "<h3>" + breaches + "</h3>" +
               '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
               (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +
-              '<p class="small muted">' + esc(FLAG_NOTE) + "</p></div>"
+              '<p class="small muted">' + esc(FLAG_NOTE) + "</p>" +
+              '<div class="btn-row"><a class="btn secondary small" href="admin-order.html?id=' + esc(f.order_id) + '">View order</a></div></div>'
             );
           }).join("") + "</div>";
       });
@@ -1726,13 +1727,14 @@
       var flagBox = !flags.ok
         ? errorNotice(messageOf(flags))
         : flags.data.length
-          ? '<table class="table"><thead><tr><th>Order</th><th>Flag</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th></tr></thead><tbody>' +
+          ? '<table class="table"><thead><tr><th>Order</th><th>Flag</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th><th></th></tr></thead><tbody>' +
             flags.data.map(function (f) {
               var c = f.context || {};
               var over = Object.keys(f.breaches || {}).map(function (name) { return esc(name) + " × " + f.breaches[name]; }).join("<br>");
               var headcount = c.headcount === null || c.headcount === undefined ? "Not given" : c.headcount;
               return "<tr><td>" + esc(f.order_ref) + "</td><td>" + esc(FLAG_NOTE) + "</td><td>" + over +
-                "</td><td>" + esc(c.purpose || "Not given") + "</td><td>" + esc(fmtDay(c.date_needed)) + '</td><td class="num">' + esc(headcount) + "</td></tr>";
+                "</td><td>" + esc(c.purpose || "Not given") + "</td><td>" + esc(fmtDay(c.date_needed)) + '</td><td class="num">' + esc(headcount) +
+                '</td><td><a class="btn secondary small" href="admin-order.html?id=' + esc(f.order_id) + '">View order</a></td></tr>';
             }).join("") + "</tbody></table>"
           : '<p class="empty">No flags for your team.</p>';
       renderInto(
@@ -1743,6 +1745,60 @@
           "Your team's flagged orders and headcount. Counts only: no names, and no costs.",
           '<div class="stack sm"><p class="eyebrow">Headcount</p>' + headBox + "</div>" +
             '<div class="stack sm"><p class="eyebrow">Flagged orders</p>' + flagBox + "</div>"
+        )
+      );
+    });
+  }
+
+  // A flagged order's detail, read only (the Team page for managers, the Admin page for the People team). Nothing
+  // here edits, cancels or approves. The street address is shown to the People team only; a manager sees the city
+  // and location type, and the address is said to be held by the People team.
+  function pageAdminOrder(main) {
+    var back = isPeople() ? "admin.html" : "team.html";
+    var backName = isPeople() ? "Admin" : "Team";
+    if (!isPeople() && !isManager()) return refused(main, "Order", "the People team and managers");
+    var id = new URLSearchParams(location.search).get("id");
+    var backRow = '<div class="btn-row"><a class="btn secondary" href="' + back + '">Back to ' + backName + "</a></div>";
+    if (!id) {
+      return renderInto(main, screen("Flagged order · read only", "Order", "", '<p class="empty">Choose a flag from the ' + backName + " page.</p>" + backRow));
+    }
+    return api("/admin/orders/" + encodeURIComponent(id)).then(function (r) {
+      if (!r.ok) return renderInto(main, screen("Flagged order · read only", "Order", "", errorNotice(messageOf(r)) + backRow));
+      var o = r.data;
+      var f = o.flag;
+      var items = o.lines.map(function (l) {
+        var variant = [l.colour, l.size].filter(Boolean).join(" · ");
+        return "<tr><td>" + esc(l.product) + "</td><td>" + esc(variant) + '</td><td class="num">' + esc(l.quantity) + "</td></tr>";
+      }).join("");
+      var address = isPeople()
+        ? "<br>" + esc(o.recipient.address)
+        : "<br><span class=\"small muted\">Street address: held by the People team</span>";
+      var breaches = f
+        ? Object.keys(f.breaches || {}).map(function (name) { return esc(name) + " × " + f.breaches[name]; }).join(", ") + " (over " + esc(f.threshold) + ")"
+        : "Not flagged";
+      var headcount = o.headcount === null || o.headcount === undefined ? "Not given" : o.headcount;
+      var tracking = o.tracking_number
+        ? "<p>Tracking number <strong>" + esc(o.tracking_number) + "</strong>" + (o.carrier ? " with " + esc(o.carrier) : "") + ".</p>"
+        : "<p>No tracking number yet.</p>";
+      renderInto(
+        main,
+        screen(
+          "Flagged order · read only",
+          "Order " + o.ref,
+          "Read only. For visibility: nothing on this page changes the order.",
+          '<div class="card"><p class="eyebrow">Order</p>' +
+            "<p>" + esc(o.sender_team) + " · " + esc(STATUS_LABELS[o.status] || o.status) + "</p>" +
+            "<p>Purpose: " + esc(o.purpose || "Not given") + "</p>" +
+            "<p>Needed by " + esc(fmtDay(o.date_needed)) + " · Ship by " + esc(fmtDay(o.ship_by)) + "</p>" +
+            "<p>Headcount: " + esc(headcount) + "</p></div>" +
+            '<div class="card"><p class="eyebrow">Flag, for visibility</p><p>' + breaches + "</p>" +
+            '<p class="small muted">' + esc(FLAG_NOTE) + "</p></div>" +
+            '<div class="card"><p class="eyebrow">Items</p><table class="table"><thead><tr><th>Item</th><th>Colour and size</th><th class="num">Quantity</th></tr></thead><tbody>' +
+            items + "</tbody></table></div>" +
+            '<div class="card"><p class="eyebrow">Recipient</p><p>' + esc(o.recipient.name) + "<br>" + esc(o.recipient.city) + " · " +
+            esc(LOCATION_LABELS[o.recipient.location_type] || o.recipient.location_type) + address + "</p></div>" +
+            '<div class="card"><p class="eyebrow">Tracking</p>' + tracking + "</div>" +
+            backRow
         )
       );
     });
@@ -2110,6 +2166,7 @@
     admin: pageAdmin,
     "my-sizes": pageMySizes,
     team: pageTeam,
+    "admin-order": pageAdminOrder,
     "people-onboarding": pageOnboarding,
     "people-starter-kits": pageStarterKits,
     "people-tasks": pageTasks,

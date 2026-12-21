@@ -16,6 +16,7 @@ from tests.support import MANAGER, MEMBER, PEOPLE, TEST_SECRET, H, make_cart, on
 NEW_PAGES = [
     "my-sizes.html",
     "team.html",
+    "admin-order.html",
     "people-onboarding.html",
     "people-starter-kits.html",
     "people-tasks.html",

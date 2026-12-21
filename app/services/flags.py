@@ -31,7 +31,7 @@ def flag_message(order: Order, *, breaches: dict[str, int], threshold: int) -> s
         f"Order {order.ref}: {summary} (threshold {threshold}).",
         f"Purpose: {order.purpose or 'not given'}",
         f"Needed by: {order.date_needed.isoformat()}",
-        f"Location: {order.recipient_city}, {order.recipient_location_type}, {order.recipient_address}",
+        f"Location: {order.recipient_city}, {order.recipient_location_type} (the address is on the order view)",
         f"Headcount: {order.headcount if order.headcount is not None else 'not given'}",
         f"Ordering team: {order.sender_team}",
     ]

@@ -73,7 +73,7 @@ def test_a_large_order_is_charged_and_receipted_at_once_with_no_approval_step(cl
     assert client.get(f"/api/orders/{order['id']}", headers=H(MEMBER)).json()["status"] == ORDER_PLACED
 
 
-def test_a_flag_notice_has_no_approval_link_and_names_the_street_address(client, db):
+def test_a_flag_notice_has_no_approval_link_no_address_and_no_names(client, db):
     _large_order(client, purpose="Launch evening", headcount=45)
 
     # The queue notice, plus the ordering team's notice (to its manager, or to the queue when none is on record).
@@ -84,7 +84,9 @@ def test_a_flag_notice_has_no_approval_link_and_names_the_street_address(client,
         assert "approve" not in notice.body.lower()
         assert "token" not in notice.body.lower()
         assert "http" not in notice.body.lower()
-        assert HOME_RECIPIENT["address"] in notice.body
+        assert HOME_RECIPIENT["address"] not in notice.body
+        assert HOME_RECIPIENT["name"] not in notice.body
+        assert "@" not in notice.body
 
 
 def test_the_flag_notice_names_the_team_and_is_for_the_manager_for_visibility_only(client, db):

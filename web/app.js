@@ -509,7 +509,7 @@
       });
       renderInto(
         main,
-        '<div class="home-head"><h1>Merch for the team, ordered in a few clicks.</h1>' +
+        '<div class="home-head">' +
           '<a class="home-basket" href="cart.html">Basket (<span id="cart-count">0</span>)</a></div>' +
           '<section class="home-section"><span class="home-mono home-label">ORDER AGAIN</span><div class="home-row">' + kits.join("") + "</div></section>" +
           '<section class="home-section"><span class="home-mono home-label">SHOP COGNITION MERCH</span><div class="home-scroll">' + shop.map(homeTileHtml).join("") + "</div></section>" +

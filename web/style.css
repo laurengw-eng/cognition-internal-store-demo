@@ -13,8 +13,8 @@
   --blue: #1e02f5;
   --chat: #f7f6f5;
   --grey-bubble: #ececec;
-  --sans: Geist, "Helvetica Neue", Arial, system-ui, sans-serif;
-  --serif: Geist, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --sans: "Skandia SN", Geist, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --serif: "STK Bureau Serif", Georgia, serif;
   --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 
@@ -440,6 +440,13 @@ p { margin: 0; }
 .flag-bot { width: 64px; height: auto; display: block; margin-bottom: 8px; }
 
 
+/* Cognition's public typefaces (as its website serves them): Skandia SN for sans text, STK Bureau Serif for serif text. */
+@font-face { font-family: "Skandia SN"; src: url("assets/fonts/SkandiaSN-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Skandia SN"; src: url("assets/fonts/SkandiaSN-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Skandia SN"; src: url("assets/fonts/SkandiaSN-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "STK Bureau Serif"; src: url("assets/fonts/STKBureauSerif-Book.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "STK Bureau Serif"; src: url("assets/fonts/STKBureauSerif-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
 /* ---- Home, v3 layout (design "Cognition merch store: desktop design (v3, Cognition items)", artboard 1. Home).
    Scoped to the Home page (body.v3), at the artboard's sizes (1440 by 900). Other pages keep the rules above. */
 /* Geist and Geist Mono (SIL Open Font License, see assets/fonts/LICENSE-Geist.txt), as v3 sets them. */
@@ -459,7 +466,7 @@ p { margin: 0; }
 .v3 {
   background: #f7f6f5;
   color: #0a0a0a;
-  font-family: Geist, system-ui, sans-serif;
+  font-family: "Skandia SN", Geist, system-ui, sans-serif;
   font-size: 15px;
 }
 .v3 .sidebar { width: 240px; padding: 28px 0 56px; gap: 4px; background: #f7f6f5; border-right-color: #dcdad7; }

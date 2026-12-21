@@ -240,7 +240,7 @@
     }).join("");
     // The v3 left menu on every page: the wordmark, and the featured item in the footer (filled in once the catalogue loads).
     var isHome = document.body.getAttribute("data-page") === "home";
-    var brand = '<a class="brand" href="index.html">Cognition <span>Merch</span></a>';
+    var brand = '<a class="brand" href="index.html"><img class="brand-logo" src="brand-symbol.svg" alt="" width="26" height="26">Cognition <span>Merch Store</span></a>';
     var featured = '<div class="featured" id="featured"></div>';
     app.insertAdjacentHTML(
       "afterbegin",

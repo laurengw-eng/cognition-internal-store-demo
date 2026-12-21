@@ -1,5 +1,7 @@
 # Cognition internal merch store: demo backend
 
+**Live demo:** https://cognition-internal-store-demo.vercel.app (sign in with `people@example.com`, `manager@example.com` or `member@example.com`; the passcode is `000000`). This is a wireframe demo, not the company's website.
+
 The Python backend for an internal merch store built for Cognition. Staff order merch for events, recruiting and marketing. The People team approves large orders and handles office batches. The goal of the website is self-sufficiency, with less friction and fewer mistakes.
 
 This is a demo, built and iterated on for my portfolio. It shows the thinking behind the merch store: stock limits, the office rule, flags for large orders, the cancel window, tracking, the People team's view, and onboarding (starter kits and the sizes sheet). Stubs stand in for everything that touches another system.

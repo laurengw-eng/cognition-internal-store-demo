@@ -261,7 +261,7 @@
         '<div class="btn-row between"><span class="eyebrow"><img class="bot-avatar" src="assets/help-bot.png" alt="" width="36" height="36"> Help chat · phase one</span>' +
         '<button type="button" class="btn secondary small" id="help-close">Close</button></div>' +
         '<div class="help-thread" id="help-thread"></div>' +
-        '<div class="btn-row"><button type="button" class="btn secondary small" id="help-escalate">Pass to the People team</button></div>' +
+        '<div class="btn-row" id="help-escalate-slot"></div>' +
         '<form class="help-form" id="help-form"><input class="input" id="help-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
         "</aside>"
     );
@@ -283,7 +283,7 @@
       input.value = "";
       askHelp(text, false);
     });
-    byId("help-escalate").addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
+    // The escalate button is drawn only when someone is struggling (see renderHelp).
   }
 
   function decorateShell() {
@@ -1343,8 +1343,32 @@
 
   var helpBusy = false;
 
+  // Someone is "really struggling" when the chat could not answer their last two messages.
+  function helpStruggling(log) {
+    var agents = log.filter(function (m) { return m.who === "agent"; });
+    var last = agents.slice(-2);
+    return last.length === 2 && last.every(function (m) { return !!m.escalated; });
+  }
+
+  function escalateButton(id) {
+    return '<button type="button" class="btn secondary small" id="' + id + '">Pass to the People team</button>';
+  }
+
   function renderHelp() {
     var log = helpLog();
+    var struggling = helpStruggling(log);
+    var panelSlot = byId("help-escalate-slot");
+    if (panelSlot) {
+      panelSlot.innerHTML = struggling ? escalateButton("help-escalate") : "";
+      var pe = byId("help-escalate");
+      if (pe) pe.addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
+    }
+    var pageSlot = byId("help-page-escalate-slot");
+    if (pageSlot) {
+      pageSlot.innerHTML = struggling ? escalateButton("help-page-escalate") : "";
+      var pge = byId("help-page-escalate");
+      if (pge) pge.addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
+    }
     ["help-thread", "help-main-thread"].forEach(function (id) {
       var el = byId(id);
       if (!el) return;
@@ -1381,12 +1405,12 @@
       '<div class="stack">' +
         header("Help", "Merch help", "Help gives answers about orders, stock and the office rule. It cannot change an order.") +
         '<div class="help-thread cw560" id="help-main-thread"></div>' +
-        '<div class="btn-row"><button type="button" class="btn secondary" id="help-page-escalate">Pass to the People team</button></div>' +
+        '<div class="btn-row" id="help-page-escalate-slot"></div>' +
         '<form class="help-form cw560" id="help-page-form"><input class="input" id="help-page-input" maxlength="1000" placeholder="Ask about an order" aria-label="Message to help"><button class="btn small" type="submit">Send</button></form>' +
         '<div class="card cw560"><p class="eyebrow">If the chat cannot solve it</p>' +
         '<p class="serif">It passes to the People team, who reply in this chat.</p></div></div>'
     );
-    byId("help-page-escalate").addEventListener("click", function () { askHelp("Please pass this to the People team.", true); });
+    // Same rule on the page (see renderHelp).
     byId("help-page-form").addEventListener("submit", function (e) {
       e.preventDefault();
       var input = byId("help-page-input");

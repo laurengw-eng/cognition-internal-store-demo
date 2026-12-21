@@ -743,3 +743,6 @@ body { padding-bottom: 40px; }
 .home-actions { display: flex; gap: 12px; align-items: center; }
 .home-actions .orders-tab { position: static; }
 
+/* Product name is shown once, under the picture. The label inside the picture overlapped the stock pill. */
+.home-img-name { display: none !important; }
+

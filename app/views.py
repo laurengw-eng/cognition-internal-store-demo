@@ -16,7 +16,7 @@ from app.constants import (
     ROLE_PEOPLE_TEAM,
     STOCK_OUT,
 )
-from app.constants import ORDER_KIND_KIT
+from app.constants import ORDER_KIND_KIT, ROLE_MANAGER
 from app.models import Cart, Employee, Flag, OnboardingTodo, Order, PeopleTask, Product, ReconciliationItem, User, Variant
 from app.services.orders import cart_ship_window, sender_defaults
 from app.services.stock import in_stock_message, stock_state
@@ -58,7 +58,14 @@ def product_summary(product: Product, user: User) -> dict[str, Any]:
         "counts_only": counts_only,
     }
     if not counts_only:
-        out.update({"collections": product.collections, "size_kind": product.size_kind, "image_url": product.image_url})
+        out.update(
+            {
+                "collections": product.collections,
+                "category": product.category,
+                "size_kind": product.size_kind,
+                "image_url": product.image_url,
+            }
+        )
     return out
 
 
@@ -158,13 +165,17 @@ def order_out(order: Order, user: User, settings: Settings) -> dict[str, Any]:
 
 
 def flag_out(flag: Flag, user: User) -> dict[str, Any]:
+    context = dict(flag.context or {})
+    if user.role == ROLE_MANAGER and isinstance(context.get("location"), dict):
+        # Managers see the event context (city, location type, purpose, dates) but not the address.
+        context["location"] = {k: v for k, v in context["location"].items() if k != "address"}
     out: dict[str, Any] = {
         "id": flag.id,
         "order_ref": flag.order.ref,
         "status": flag.status,
         "threshold": flag.threshold,
         "breaches": flag.breaches,
-        "context": flag.context,
+        "context": context,
         "created_at": flag.created_at.isoformat(),
         "decided_at": flag.decided_at.isoformat() if flag.decided_at else None,
         "decision_note": flag.decision_note,

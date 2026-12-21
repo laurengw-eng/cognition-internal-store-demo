@@ -11,6 +11,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.services import orders as orders_service
 from app.config import Settings
 from app.constants import FLAG_VISIBILITY, ORDER_PLACED
 from app.main import create_app
@@ -154,7 +155,8 @@ def test_cancelling_a_flagged_order_cancels_it_like_any_order(client, db):
 
 
 def test_exactly_the_threshold_is_not_flagged(client, db):
-    cart_id = make_cart(client, MEMBER, [("CG-HOOD-BLK-S", 50), ("CG-HOOD-BLK-M", 50)])
+    # Hoodies have a limit of 50 across all sizes and colours (constants.FLAG_THRESHOLDS): exactly 50 is not flagged.
+    cart_id = make_cart(client, MEMBER, [("CG-HOOD-BLK-S", 25), ("CG-HOOD-BLK-M", 25)])
     response = client.post("/api/orders", json=order_body(cart_id), headers=H(MEMBER))
     assert response.status_code == 201
     assert response.json()["status"] == ORDER_PLACED
@@ -170,7 +172,9 @@ def test_threshold_counts_a_product_across_colours(client, db):
     assert response.json()["flag"]["status"] == FLAG_VISIBILITY
 
 
-def test_threshold_is_configurable(settings):
+def test_threshold_is_configurable(settings, monkeypatch):
+    # Products with no limit of their own use the flat threshold from the settings.
+    monkeypatch.setattr(orders_service, "FLAG_THRESHOLDS", {})
     strict = Settings(database_url="sqlite://", warehouse_webhook_secret=settings.warehouse_webhook_secret, flag_threshold=10)
     app = create_app("sqlite://", strict)
 

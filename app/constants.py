@@ -97,3 +97,19 @@ RECON_TRACKING_REPLACED = "tracking_replaced"  # order already had a tracking nu
 RECON_OPEN = "open"
 RECON_APPROVED = "approved"
 RECON_DECLINED = "declined"
+
+# Flag thresholds per product, in units counted across all sizes and colours (owner, 21 Dec 2026).
+# An order over a product's limit is flagged for visibility. Products not listed use the default in config.
+FLAG_THRESHOLDS: dict[str, int] = {
+    "Devin otter plush": 250,
+    "T-shirt": 80,
+    "Hoodie": 50,
+    "Crew neck": 50,
+    "Denim hat": 75,
+    "Drink bottle": 80,
+    "Puffer vest": 40,
+    "Puffer jacket": 40,
+    "Tote bag": 80,
+    "Backpack": 40,
+}
+

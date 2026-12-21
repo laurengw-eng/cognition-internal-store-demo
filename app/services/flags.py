@@ -72,9 +72,21 @@ def notify_team_manager(session: Session, order: Order, *, kind: str, subject: s
     )
 
 
-def breaches_for(quantities_by_product: dict[str, int], threshold: int) -> dict[str, int]:
-    """Products whose total quantity is above the threshold, with their totals."""
-    return {name: total for name, total in quantities_by_product.items() if total > threshold}
+def breaches_for(
+    quantities_by_product: dict[str, int],
+    threshold: int,
+    limits: dict[str, int] | None = None,
+) -> dict[str, int]:
+    """Products whose total quantity is over their limit, with their totals.
+
+    A product's own limit (from limits) is used when it has one; otherwise the flat threshold applies.
+    """
+    limits = limits or {}
+    return {
+        name: total
+        for name, total in quantities_by_product.items()
+        if total > limits.get(name, threshold)
+    }
 
 
 def open_flag(

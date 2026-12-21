@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.constants import (
+    FLAG_THRESHOLDS,
     FULFIL_ON_SITE,
     ORDER_CANCELLED,
     ORDER_PLACED,
@@ -233,7 +234,7 @@ def place_order(
     order.status = ORDER_PLACED
     ledger.write_charges(session, order, now=now)
     emit_receipts(session, order)
-    breaches = flags.breaches_for(quantities, settings.flag_threshold)
+    breaches = flags.breaches_for(quantities, settings.flag_threshold, FLAG_THRESHOLDS)
     if breaches:
         flags.open_flag(session, order, breaches=breaches, threshold=settings.flag_threshold, now=now)
 

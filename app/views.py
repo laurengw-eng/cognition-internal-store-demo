@@ -166,9 +166,6 @@ def order_out(order: Order, user: User, settings: Settings) -> dict[str, Any]:
 
 def flag_out(flag: Flag, user: User) -> dict[str, Any]:
     context = dict(flag.context or {})
-    if user.role == ROLE_MANAGER and isinstance(context.get("location"), dict):
-        # Managers see the event context (city, location type, purpose, dates) but not the address.
-        context["location"] = {k: v for k, v in context["location"].items() if k != "address"}
     out: dict[str, Any] = {
         "id": flag.id,
         "order_id": flag.order_id,
@@ -186,16 +183,16 @@ def admin_order_out(order: Order, user: User) -> dict[str, Any]:
     """One order, read only, for a flag's detail (Admin page for the People team, Team page for managers).
 
     Items and quantities as placed, the team, purpose, dates, headcount, the recipient's name, city and location type,
-    status, tracking and the flag. The People team also gets the recipient's street address; a manager does not, and
-    the key is left out rather than blanked. Names, contacts and costs are not on this view.
+    status, tracking and the flag. Managers and the People team both see the recipient's street address, so they can
+    confirm it. Names, contacts and costs are not on this view.
     """
     recipient: dict[str, Any] = {
         "name": order.recipient_name,
         "city": order.recipient_city,
         "location_type": order.recipient_location_type,
     }
-    if _is_people_team(user):
-        recipient["address"] = order.recipient_address
+    # Managers and the People team both see the street address, so they can confirm it is correct.
+    recipient["address"] = order.recipient_address
     flag = order.flag
     return {
         "id": order.id,

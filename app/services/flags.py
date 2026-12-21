@@ -98,7 +98,7 @@ def open_flag(
         f"Order {order.ref}: {summary} (threshold {threshold}).",
         f"Purpose: {order.purpose or 'not given'}",
         f"Needed by: {order.date_needed.isoformat()}",
-        f"Location: {order.recipient_city}, {order.recipient_location_type} (address held by the People team)",
+        f"Location: {order.recipient_city}, {order.recipient_location_type}, {order.recipient_address}",
         f"Headcount: {order.headcount if order.headcount is not None else 'not given'}",
         f"Ordering team: {order.sender_team}",
     ]

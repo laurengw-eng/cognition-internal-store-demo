@@ -29,7 +29,7 @@ def _detail(client, order_id: int, email: str):
     return client.get(f"/api/admin/orders/{order_id}", headers=H(email))
 
 
-def test_a_manager_of_the_ordering_team_sees_the_items_but_not_the_address(client):
+def test_a_manager_of_the_ordering_team_sees_the_items_and_the_address(client):
     order = _flagged_order(client, MANAGER, TEES, purpose="Recruiting fair", headcount=30)
 
     response = _detail(client, order["id"], MANAGER)
@@ -45,10 +45,9 @@ def test_a_manager_of_the_ordering_team_sees_the_items_but_not_the_address(clien
     assert body["recipient"]["location_type"] == "home"
     assert body["flag"]["breaches"] == {"T-shirt": 120}
 
-    # No street address: the key is left out, and the address appears nowhere in the response.
-    assert "address" not in body["recipient"]
-    assert HOME_RECIPIENT["address"] not in response.text
-    assert "Test Lane" not in response.text
+    # The street address is shown to the manager as well, so they can confirm it is correct.
+    assert body["recipient"]["address"] == HOME_RECIPIENT["address"]
+    assert "Test Lane" in response.text
 
 
 def test_the_people_team_sees_the_recipient_address(client):

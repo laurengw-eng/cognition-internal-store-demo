@@ -23,6 +23,7 @@ from app.constants import (
     ORDER_CANCELLED,
     ORDER_PLACED,
     ORDER_REJECTED,
+    ROLE_MANAGER,
     ROLE_PEOPLE_TEAM,
 )
 from app.db import utcnow
@@ -274,8 +275,14 @@ def cancel_order(session: Session, *, order: Order, user: User, settings: Settin
     Cancelling an order that is already cancelled changes nothing and returns it (idempotent).
     """
     now = now or utcnow()
-    if user.role != ROLE_PEOPLE_TEAM and order.placed_by_id != user.id:
-        raise ApiError(403, {"message": "You can only cancel your own orders."})
+    # The orderer, the People team, and the ordering team's manager may cancel, inside the cancel window only.
+    can_cancel = (
+        user.role == ROLE_PEOPLE_TEAM
+        or order.placed_by_id == user.id
+        or (user.role == ROLE_MANAGER and user.team == order.sender_team)
+    )
+    if not can_cancel:
+        raise ApiError(403, {"message": "You can only cancel your own orders, or an order from your team."})
     if order.status == ORDER_CANCELLED:
         return order
     if order.status != ORDER_PLACED:

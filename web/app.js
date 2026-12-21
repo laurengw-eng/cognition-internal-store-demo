@@ -24,8 +24,7 @@
     { href: "general.html", label: "General" },
     { href: "gifting.html", label: "Customer gifting" },
     { href: "accessories.html", label: "Accessories" },
-    { href: "orders.html", label: "Orders" },
-    { href: "help.html", label: "Help" }
+    { href: "orders.html", label: "Orders" }
   ];
 
   var ICON_BIN =
@@ -242,16 +241,15 @@
       var active = n.href === current;
       return '<a href="' + n.href + '"' + (active ? ' class="active" aria-current="page"' : "") + ">" + esc(n.label) + "</a>";
     }).join("");
-    // The v3 left menu on every page: the wordmark, and the featured item in the footer (filled in once the catalogue loads).
+    // The v3 left menu on every page: the wordmark, the links, and the signed-in line and help chat in the footer.
     var isHome = document.body.getAttribute("data-page") === "home";
     var brand = '<a class="brand" href="index.html"><img class="brand-logo" src="brand-symbol.svg" alt="" width="26" height="26">Cognition <span>Merch Store</span></a>';
-    var featured = '<div class="featured" id="featured"></div>';
     app.insertAdjacentHTML(
       "afterbegin",
       '<aside class="sidebar" aria-label="Main navigation">' +
         brand +
         '<nav class="nav" id="nav">' + links + "</nav>" +
-        '<div class="sidebar-foot">' + featured +
+        '<div class="sidebar-foot">' +
         '<div class="who" id="who"></div>' +
           '<a class="help-toggle" href="help.html">' + ICON_HELP + "Help chat</a>" +
           '<button type="button" class="help-split" id="help-toggle" aria-expanded="false">Open beside this page</button>' +
@@ -296,8 +294,8 @@
     var who = byId("who");
     if (who) {
       who.innerHTML =
-        "Signed in as " + esc(state.me.name) + "<br>" + esc(roleLabel(state.me.role)) +
-        ' · <button type="button" id="signout">Sign out</button>';
+        '<span class="who-line">Signed in as <b>' + esc(state.me.name) + "</b></span>" +
+        '<span class="who-line">' + esc(roleLabel(state.me.role)) + ' · <button type="button" id="signout">Sign out</button></span>';
       byId("signout").addEventListener("click", function () {
         clearEmail();
         sessionStorage.clear();
@@ -470,7 +468,6 @@
     }
   ];
   var HOME_SHOP_ORDER = ["devin-otter-plush", "hoodie", "crew-neck", "t-shirt", "denim-hat", "drink-bottle"];
-  var HOME_FEATURED = { slug: "devin-otter-plush", name: "Devin otter plush" };
   var HOME_MATCH = [
     { title: "Start a conference kit", text: "Hoodie, crew neck, otter and bottle in one order, for a team that goes to events." },
     { title: "Pair the denim hat with the hoodie", text: "The two most-requested pieces for campus days." },
@@ -488,27 +485,16 @@
   function homeTileHtml(p) {
     return (
       '<a class="home-tile" href="product.html?id=' + p.id + '">' +
-      '<div class="home-img"><span class="home-pill">' + esc(stockText(p)) + '</span><span class="home-img-name">' + esc(p.name) + "</span></div>" +
+      '<div class="home-img"><span class="home-pill">' + esc(stockText(p)) + "</span></div>" +
       "<b>" + esc(p.name) + "</b>" +
       '<span class="home-mono">' + esc(homeDescriptor(p)) + "</span></a>"
     );
-  }
-
-  // The featured item in the left menu, on every page.
-  function fillFeatured(cat) {
-    var el = byId("featured");
-    if (!el || !cat) return;
-    var item = cat.bySlug[HOME_FEATURED.slug];
-    el.innerHTML =
-      '<span class="home-mono">FEATURED</span>' +
-      (item ? '<a href="product.html?id=' + item.id + '">' + esc(HOME_FEATURED.name) + "</a>" : esc(HOME_FEATURED.name));
   }
 
   function pageHome(main) {
     return loadCatalogue().then(function (cat) {
       var rank = function (p) { var i = HOME_SHOP_ORDER.indexOf(p.slug); return i < 0 ? HOME_SHOP_ORDER.length : i; };
       var shop = cat.products.slice().sort(function (a, b) { return rank(a) - rank(b); });
-      var featured = cat.bySlug[HOME_FEATURED.slug];
       var kits = HOME_KITS.map(function (kit, i) {
         return (
           '<div class="home-card home-kit">' +
@@ -2203,8 +2189,7 @@
       refreshCart();
       var run = PAGES[page];
       if (!run) return renderInto(main, errorNotice("This page is not part of the demo."));
-      return loadCatalogueSafely().then(function (cat) {
-        fillFeatured(cat);
+      return loadCatalogueSafely().then(function () {
         return run(main);
       });
     }).catch(function (error) {

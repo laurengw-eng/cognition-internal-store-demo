@@ -512,5 +512,12 @@ The owner's decision: orders go through automatically. Large orders are flagged 
 
 - **The page.** Each flag on the Team page (managers) and the Admin page (People team) has a View order link to `admin-order.html?id=<order id>`. The flag carries its `order_id` (`GET /api/admin/flags`). The page is read only: no edit, no cancel, no approve.
 - **The route.** `GET /api/admin/orders/{id}` (`app/routers/admin.py`, `admin_order_out` in `app/views.py`). The People team and managers may call it; members are refused (403). A manager is refused for an order from another team (403), and for an order of their own team sees the same fields without the recipient's street address (the key is left out).
-- **What is shown.** Items and quantities, the ordering team, status, purpose, headcount, needed-by and ship-by dates, the recipient's name, city and location type, tracking, and the flag's breaches. *Ours:* the orderer's name and email, the recipient's contact, and costs are not on this view, since the owner's list did not name them. *TO CONFIRM:* whether the People team should see the orderer and the contact here.
+- **What is shown.** Items and quantities, the ordering team, status, purpose, headcount, needed-by and ship-by dates, the orderer's name and email, the recipient's name, city, location type and street address, tracking, and the flag's breaches. The People team and the ordering team's manager see the orderer and the street address (owner's decision, 21 Dec 2026). The recipient's contact details and costs are not on this view.
 - **Unchanged.** The flag notice text, which still holds no street address and no approval.
+
+## Added 21 Dec 2026: the flag review rule (to confirm)
+
+The owner's instruction of 21 Dec 2026: the People team reviews flags once a week, on Monday. A flag is marked as a problem by this rule. *TO CONFIRM.*
+
+- **The rule.** A flag is a problem when the quantity is more than twice the last similar event's quantity. *TO CONFIRM.*
+- **Not built.** The review and the problem mark. The Team and Admin pages list every flag and do not mark any as a problem. The Monday review is not scheduled.

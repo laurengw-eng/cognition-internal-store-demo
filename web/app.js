@@ -1522,7 +1522,7 @@
         if (!r.data.length) {
           return (box.innerHTML = '<p class="eyebrow mb10">Flags</p><p class="empty">No large orders have been flagged.</p>');
         }
-        box.innerHTML = '<p class="eyebrow mb10">Flags, for visibility</p><div class="stack sm">' +
+        box.innerHTML = '<p class="eyebrow mb10">Flags, for visibility</p><p class="small muted mb10">' + esc(FLAG_LIST_NOTE) + '</p><div class="stack sm">' +
           r.data.map(function (f) {
             var breaches = Object.keys(f.breaches || {}).map(function (name) {
               return esc(name) + " × " + f.breaches[name] + " (over " + f.threshold + ")";
@@ -1535,7 +1535,7 @@
               "<h3>" + breaches + "</h3>" +
               '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
               (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +
-              '<p class="small muted">' + esc(FLAG_NOTE) + "</p>" +
+              '<p class="small muted">' + esc(FLAG_NOTE) + "</p>" + flagMessageHtml(f) +
               '<div class="btn-row"><a class="btn secondary small" href="admin-order.html?id=' + esc(f.order_id) + '">View order</a></div></div>'
             );
           }).join("") + "</div>";
@@ -1640,6 +1640,13 @@
   var TASK_LABELS = { open: "Open", done: "Done", cancelled: "Cancelled" };
   // Flags are for visibility only: nobody approves or declines one, so every flag reads the same.
   var FLAG_NOTE = "For visibility. No action needed.";
+  // The flag list's note. The demo shows the Slack message and sends nothing (owner's instruction, 21 Dec 2026).
+  var FLAG_LIST_NOTE = "In the live version, each flag is posted to the merch Slack channel and the People team reviews flags once a week. This demo shows the message the post would carry, and does not send it.";
+  // A flag's message box: the same text the notice uses (the API's `message`), read only.
+  function flagMessageHtml(f) {
+    return '<div class="flag-msg"><p class="eyebrow">Slack message, not sent · ' + esc(f.order_ref) + "</p>" +
+      '<pre class="flag-msg-text">' + esc(f.message || "No message is recorded for this flag.") + "</pre></div>";
+  }
   var RECON_LABELS = { event_conflict: "Event came again with other details", tracking_replaced: "New tracking number" };
 
   // The Admin page's section list. Each link shows only to the roles it is for.
@@ -1727,7 +1734,8 @@
       var flagBox = !flags.ok
         ? errorNotice(messageOf(flags))
         : flags.data.length
-          ? '<table class="table"><thead><tr><th>Order</th><th>Flag</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th><th></th></tr></thead><tbody>' +
+          ? '<p class="small muted">' + esc(FLAG_LIST_NOTE) + "</p>" +
+            '<table class="table"><thead><tr><th>Order</th><th>Flag</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th><th></th></tr></thead><tbody>' +
             flags.data.map(function (f) {
               var c = f.context || {};
               var over = Object.keys(f.breaches || {}).map(function (name) { return esc(name) + " × " + f.breaches[name]; }).join("<br>");
@@ -1735,14 +1743,14 @@
               return "<tr><td>" + esc(f.order_ref) + "</td><td>" + esc(FLAG_NOTE) + "</td><td>" + over +
                 "</td><td>" + esc(c.purpose || "Not given") + "</td><td>" + esc(fmtDay(c.date_needed)) + '</td><td class="num">' + esc(headcount) +
                 '</td><td><a class="btn secondary small" href="admin-order.html?id=' + esc(f.order_id) + '">View order</a></td></tr>';
-            }).join("") + "</tbody></table>"
+            }).join("") + "</tbody></table>" + flags.data.map(flagMessageHtml).join("")
           : '<p class="empty">No flags for your team.</p>';
       renderInto(
         main,
         screen(
           "Manager · read only",
           "Team",
-          "Your team's flagged orders and headcount. Counts only: no names, and no costs.",
+          "Your team's flagged orders and headcount. Headcount as counts, and no costs. A flag's order shows who ordered it.",
           '<div class="stack sm"><p class="eyebrow">Headcount</p>' + headBox + "</div>" +
             '<div class="stack sm"><p class="eyebrow">Flagged orders</p>' + flagBox + "</div>"
         )
@@ -1751,8 +1759,8 @@
   }
 
   // A flagged order's detail, read only (the Team page for managers, the Admin page for the People team). Nothing
-  // here edits, cancels or approves. The street address is shown to the People team only; a manager sees the city
-  // and location type, and the address is said to be held by the People team.
+  // here edits, cancels or approves. The orderer's name and email, and the recipient's street address, are shown to
+  // the People team and to the ordering team's manager. The recipient's contact details are not shown.
   function pageAdminOrder(main) {
     var back = isPeople() ? "admin.html" : "team.html";
     var backName = isPeople() ? "Admin" : "Team";
@@ -1770,9 +1778,7 @@
         var variant = [l.colour, l.size].filter(Boolean).join(" · ");
         return "<tr><td>" + esc(l.product) + "</td><td>" + esc(variant) + '</td><td class="num">' + esc(l.quantity) + "</td></tr>";
       }).join("");
-      var address = isPeople()
-        ? "<br>" + esc(o.recipient.address)
-        : "<br><span class=\"small muted\">Street address: held by the People team</span>";
+      var address = "<br>" + esc(o.recipient.address);
       var breaches = f
         ? Object.keys(f.breaches || {}).map(function (name) { return esc(name) + " × " + f.breaches[name]; }).join(", ") + " (over " + esc(f.threshold) + ")"
         : "Not flagged";
@@ -1786,7 +1792,8 @@
           "Flagged order · read only",
           "Order " + o.ref,
           "Read only. For visibility: nothing on this page changes the order.",
-          '<div class="card"><p class="eyebrow">Order</p>' +
+          '<div class="card"><p class="eyebrow">Orderer</p><p>' + esc(o.orderer.name) + "<br>" + esc(o.orderer.email) + "</p></div>" +
+            '<div class="card"><p class="eyebrow">Order</p>' +
             "<p>" + esc(o.sender_team) + " · " + esc(STATUS_LABELS[o.status] || o.status) + "</p>" +
             "<p>Purpose: " + esc(o.purpose || "Not given") + "</p>" +
             "<p>Needed by " + esc(fmtDay(o.date_needed)) + " · Ship by " + esc(fmtDay(o.ship_by)) + "</p>" +

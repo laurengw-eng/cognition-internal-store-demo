@@ -84,14 +84,27 @@ def test_an_unknown_order_is_not_found(client):
     assert _detail(client, 999999, MANAGER).status_code == 404
 
 
-def test_the_detail_names_the_team_not_the_person_and_shows_no_costs(client):
+def test_the_orderer_is_shown_to_the_people_team_and_the_manager_but_recipient_contact_and_costs_are_not(client):
+    # The Recruiting manager's own order: the orderer is the manager, so both roles see that name and email.
     order = _flagged_order(client, MANAGER, TEES)
     for email in (PEOPLE, MANAGER):
+        body = _detail(client, order["id"], email).json()
+        assert body["orderer"] == {"name": "Sample Manager", "email": MANAGER}
+
         text = _detail(client, order["id"], email).text
-        assert MANAGER not in text
+        assert HOME_RECIPIENT["contact"] not in text
+        assert "contact" not in body["recipient"]
         assert "cost" not in text.lower()
         assert "placed_by" not in text
         assert "sender_email" not in text
+
+    # A member's order: the orderer's name and email reach the People team and the ordering team's manager only.
+    member_order = _flagged_order(client, MEMBER, HOODIES)
+    people_body = _detail(client, member_order["id"], PEOPLE).json()
+    assert people_body["orderer"]["email"] == MEMBER
+    assert people_body["recipient"]["address"] == HOME_RECIPIENT["address"]
+    assert HOME_RECIPIENT["contact"] not in _detail(client, member_order["id"], PEOPLE).text
+    assert _detail(client, member_order["id"], MANAGER).status_code == 403
 
 
 def test_the_detail_is_read_only(client, db):

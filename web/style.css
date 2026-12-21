@@ -438,6 +438,9 @@ p { margin: 0; }
 .bot-avatar { width: 36px; height: 36px; object-fit: contain; flex: none; vertical-align: middle; }
 .bubble-row { display: flex; gap: 8px; align-items: flex-start; }
 .flag-bot { width: 64px; height: auto; display: block; margin-bottom: 8px; }
+/* A flag's Slack message, shown in a small read-only box. Nothing is sent. */
+.flag-msg { margin-top: 4px; }
+.flag-msg-text { margin: 6px 0 0; padding: 12px 14px; background: var(--paper, #f4f1ea); border: 1px solid var(--line, #d9d4c7); font: 13px/1.5 var(--mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 
 /* Cognition's public typefaces (as its website serves them): Skandia SN for sans text, STK Bureau Serif for serif text. */

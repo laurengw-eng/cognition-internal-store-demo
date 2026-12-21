@@ -22,6 +22,24 @@ from app.services import outbox
 FLAG_NOTICE = "Large order, flagged for visibility. No approval needed. The order has gone through."
 
 
+def flag_message(order: Order, *, breaches: dict[str, int], threshold: int) -> str:
+    """The text of the flag notice: the People team queue's message, and the text the merch Slack post would carry."""
+    missing = [name for name in ("purpose", "headcount") if getattr(order, name) in (None, "")]
+    summary = ", ".join(f"{name} x {qty}" for name, qty in breaches.items())
+    lines = [
+        FLAG_NOTICE,
+        f"Order {order.ref}: {summary} (threshold {threshold}).",
+        f"Purpose: {order.purpose or 'not given'}",
+        f"Needed by: {order.date_needed.isoformat()}",
+        f"Location: {order.recipient_city}, {order.recipient_location_type}, {order.recipient_address}",
+        f"Headcount: {order.headcount if order.headcount is not None else 'not given'}",
+        f"Ordering team: {order.sender_team}",
+    ]
+    if missing:
+        lines.append(f"Missing context: {', '.join(missing)}")
+    return "\n".join(lines)
+
+
 def notify_team_manager(session: Session, order: Order, *, kind: str, subject: str, body: str) -> None:
     """Tell the manager of the ordering team, for visibility. The person who ordered is never contacted about a flag.
 
@@ -69,6 +87,7 @@ def open_flag(
 ) -> Flag:
     """Record the flag and send its notices. The order itself is placed by the caller, as any other order is."""
     missing = [name for name in ("purpose", "headcount") if getattr(order, name) in (None, "")]
+    body = flag_message(order, breaches=breaches, threshold=threshold)
     context = {
         "order_ref": order.ref,
         "sender_team": order.sender_team,
@@ -81,6 +100,8 @@ def open_flag(
         },
         "headcount": order.headcount,
         "missing": missing,
+        # The notice text, kept with the flag so the Team and Admin pages show exactly what was sent.
+        "message": body,
     }
     flag = Flag(
         order_id=order.id,
@@ -92,19 +113,6 @@ def open_flag(
     )
     session.add(flag)
 
-    summary = ", ".join(f"{name} x {qty}" for name, qty in breaches.items())
-    body_lines = [
-        FLAG_NOTICE,
-        f"Order {order.ref}: {summary} (threshold {threshold}).",
-        f"Purpose: {order.purpose or 'not given'}",
-        f"Needed by: {order.date_needed.isoformat()}",
-        f"Location: {order.recipient_city}, {order.recipient_location_type}, {order.recipient_address}",
-        f"Headcount: {order.headcount if order.headcount is not None else 'not given'}",
-        f"Ordering team: {order.sender_team}",
-    ]
-    if missing:
-        body_lines.append(f"Missing context: {', '.join(missing)}")
-    body = "\n".join(body_lines)
     outbox.enqueue(
         session,
         channel=CHANNEL_PEOPLE_TEAM,

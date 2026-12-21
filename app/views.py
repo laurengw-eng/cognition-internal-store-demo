@@ -166,6 +166,8 @@ def order_out(order: Order, user: User, settings: Settings) -> dict[str, Any]:
 
 def flag_out(flag: Flag, user: User) -> dict[str, Any]:
     context = dict(flag.context or {})
+    # The notice text, as the People team queue received it and as the merch Slack post would carry it.
+    message = context.pop("message", None)
     out: dict[str, Any] = {
         "id": flag.id,
         "order_id": flag.order_id,
@@ -174,6 +176,7 @@ def flag_out(flag: Flag, user: User) -> dict[str, Any]:
         "threshold": flag.threshold,
         "breaches": flag.breaches,
         "context": context,
+        "message": message,
         "created_at": flag.created_at.isoformat(),
     }
     return out
@@ -182,23 +185,23 @@ def flag_out(flag: Flag, user: User) -> dict[str, Any]:
 def admin_order_out(order: Order, user: User) -> dict[str, Any]:
     """One order, read only, for a flag's detail (Admin page for the People team, Team page for managers).
 
-    Items and quantities as placed, the team, purpose, dates, headcount, the recipient's name, city and location type,
-    status, tracking and the flag. Managers and the People team both see the recipient's street address, so they can
-    confirm it. Names, contacts and costs are not on this view.
+    Items and quantities as placed, the team, the orderer's name and email, purpose, dates, headcount, the recipient's
+    name, city, location type and street address, status, tracking and the flag. Managers and the People team both see
+    the orderer and the street address. The recipient's contact details and costs are not on this view.
     """
     recipient: dict[str, Any] = {
         "name": order.recipient_name,
         "city": order.recipient_city,
         "location_type": order.recipient_location_type,
+        "address": order.recipient_address,
     }
-    # Managers and the People team both see the street address, so they can confirm it is correct.
-    recipient["address"] = order.recipient_address
     flag = order.flag
     return {
         "id": order.id,
         "ref": order.ref,
         "status": order.status,
         "sender_team": order.sender_team,
+        "orderer": {"name": order.sender_name, "email": order.sender_email},
         "purpose": order.purpose,
         "headcount": order.headcount,
         "date_needed": order.date_needed.isoformat(),

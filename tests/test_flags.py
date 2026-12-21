@@ -104,6 +104,20 @@ def test_the_flag_notice_names_the_team_and_is_for_the_manager_for_visibility_on
     assert notice[0].body.splitlines()[0] == FLAG_NOTICE
 
 
+def test_the_flag_message_is_the_notice_text_the_people_team_queue_received(client, db):
+    _large_order(client, purpose="Launch evening", headcount=45)
+    queued = _outbox(db, "flag")
+    flag = db.scalars(select(Flag)).one()
+
+    # The Team and Admin pages show exactly the text the queue received (what the Slack post would carry).
+    assert flag.context["message"] == queued[0].body
+    from app.views import flag_out
+
+    out = flag_out(flag, None)
+    assert out["message"] == queued[0].body
+    assert "message" not in out["context"]
+
+
 def test_the_flag_context_names_the_team_not_the_person(client, db):
     _large_order(client, email=MANAGER, lines=TEES)
     flag = db.scalars(select(Flag)).one()

@@ -864,9 +864,27 @@
     );
   }
 
-  // Step 3: recipient (all fields required; office warning for everyone but the People team)
+  // The newest order that was placed (rejected orders have no placed date). Orders without one are left out.
+  function lastPlacedOrder(orders) {
+    var placed = orders.filter(function (o) { return !!o.placed_at; });
+    placed.sort(function (a, b) { return toDate(b.placed_at) - toDate(a.placed_at); });
+    return placed[0] || null;
+  }
+
+  // Step 3: recipient (all fields required; office warning for everyone but the People team).
+  // With no recipient entered yet, the fields are pre-filled from the person's most recent order: its recipient's
+  // name, address, city, location type and contact. Its country is not on the orders API, so it is not pre-filled.
+  // Nothing else from that order is used. No past order: the fields stay empty.
   function pageRecipient(main) {
-    var saved = load("recipient") || {};
+    var saved = load("recipient");
+    return api("/orders").then(function (r) {
+      var prefill = !saved && r.ok ? lastPlacedOrder(r.data) : null;
+      drawRecipient(main, saved || (prefill ? prefill.recipient : null) || {}, prefill);
+    });
+  }
+
+  // `saved` is what the fields show. `prefill` is the order they came from, and only then the note and Clear show.
+  function drawRecipient(main, saved, prefill) {
     var typeOptions = '<option value=""' + (saved.location_type ? "" : " selected") + ">Choose one</option>" + Object.keys(LOCATION_LABELS).map(function (k) {
       return '<option value="' + k + '"' + (saved.location_type === k ? " selected" : "") + ">" + esc(LOCATION_LABELS[k]) + "</option>";
     }).join("");
@@ -877,6 +895,11 @@
       main,
       '<div class="stack">' +
         header("Step 3 of 5 · Recipient", "Recipient", "All fields are required.") +
+        (prefill
+          ? '<p class="small mb10" id="prefill-note">Pre-filled from your last order on ' + esc(historyPlaced(prefill)) +
+            ". Check they are right. " +
+            '<button type="button" class="btn secondary small" id="prefill-clear">Clear</button></p>'
+          : "") +
         '<form class="form" id="recipient-form" novalidate>' +
         field("r-name", "Recipient name *", saved.name, "text", ' placeholder="Enter name"') +
         field("r-address", "Delivery address *", saved.address, "text", ' placeholder="Street address"') +
@@ -910,6 +933,17 @@
     }
     byId("r-type").addEventListener("change", officeWarning);
     officeWarning();
+
+    // Clear empties the fields that were pre-filled. Headcount and purpose are not pre-filled, so they are left as they are.
+    if (byId("prefill-clear")) {
+      byId("prefill-clear").addEventListener("click", function () {
+        ["r-name", "r-address", "r-city", "r-contact"].forEach(function (id) { byId(id).value = ""; });
+        byId("r-type").value = "";
+        byId("r-country").value = "";
+        byId("prefill-note").remove();
+        officeWarning();
+      });
+    }
 
     byId("recipient-form").addEventListener("submit", function (e) {
       e.preventDefault();

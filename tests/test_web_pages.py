@@ -20,6 +20,7 @@ PAGES = [
     "gifting.html",
     "product.html",
     "orders.html",
+    "order-history.html",
     "cart.html",
     "details.html",
     "recipient.html",

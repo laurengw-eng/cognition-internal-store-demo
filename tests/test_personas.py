@@ -48,6 +48,7 @@ MATRIX = [
     ("POST", "/api/admin/flags/{id}/decide", PEOPLE_ONLY),
     ("GET", "/api/admin/batch", PEOPLE_ONLY),
     ("GET", "/api/admin/employees", PEOPLE_ONLY),
+    ("GET", "/api/admin/orders", PEOPLE_ONLY),  # every order with who placed it; managers see counts only
     ("POST", "/api/admin/sizes/import", PEOPLE_ONLY),
     ("GET", "/api/admin/onboarding", PEOPLE_ONLY),
     ("POST", "/api/admin/onboarding/{id}/check-off", PEOPLE_ONLY),

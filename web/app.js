@@ -1134,6 +1134,102 @@
     });
   }
 
+  // Order history: the shared cells of the member table (order-history.html) and the People team's Admin table.
+  // Each cell reads only fields the orders API gives; a field it does not give is left out, not invented.
+  function historyRef(o) {
+    return '<a href="order.html?id=' + o.id + '">' + esc(o.ref) + "</a>";
+  }
+  function historyPlaced(o) {
+    return o.placed_at ? fmtDay(o.placed_at.slice(0, 10)) : "not placed";
+  }
+  function historyItems(o) {
+    return o.lines.map(function (l) {
+      var n = lineName(l);
+      return l.quantity + " × " + esc(n.name) + (n.variant ? " (" + esc(n.variant) + ")" : "");
+    }).join("<br>");
+  }
+  function historyWindow(o) {
+    return (o.ship_by ? "Ship by " + esc(fmtDay(o.ship_by)) : "No ship date") + "<br>Needed by " + esc(fmtDay(o.date_needed));
+  }
+  function historyStatus(o) {
+    return esc(STATUS_LABELS[o.status] || o.status);
+  }
+
+  // Order history, member view: the signed-in person's own orders, newest first (the API returns them so).
+  function pageOrderHistory(main) {
+    return api("/orders").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var rows = r.data.map(function (o) {
+        return (
+          "<tr><td>" + historyRef(o) + "</td><td>" + historyPlaced(o) + "</td><td>" + historyItems(o) + "</td><td>" + esc(o.recipient.name) +
+          "</td><td>" + historyWindow(o) + "</td><td>" + historyStatus(o) +
+          '</td><td><button type="button" class="btn secondary small" data-again="' + o.id + '">Order again</button></td></tr>'
+        );
+      }).join("");
+      renderInto(
+        main,
+        '<div class="stack">' +
+          header("Orders", "Order history", "Your past orders, newest first.") +
+          (r.data.length
+            ? '<table class="table"><thead><tr><th>Order</th><th>Date placed</th><th>Items</th><th>Recipient</th><th>Delivery window</th><th>Status</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>"
+            : '<p class="empty">No past orders yet. <a href="index.html">Go to the shop</a>.</p>') +
+          '<div class="btn-row"><a class="btn secondary" href="orders.html">Your orders</a></div></div>'
+      );
+      main.querySelectorAll("[data-again]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          var order = r.data.filter(function (o) { return String(o.id) === button.getAttribute("data-again"); })[0];
+          reorderPastOrder(order);
+        });
+      });
+    });
+  }
+
+  // Order again for a past order: the same items become basket lines, as the kit cards' Order again does. A line
+  // above what is in stock is cut to what is in stock, and a line with none left is left out, so the basket shows what fits.
+  // Then the basket opens; it is the one basket the product pages add to.
+  function reorderPastOrder(order) {
+    return loadCatalogue().then(function (cat) {
+      var lines = [];
+      order.lines.forEach(function (l) {
+        var entry = cat.bySku[l.sku];
+        var open = entry ? Math.max(entry.variant.available, 0) : 0;
+        var qty = Math.min(l.quantity, open);
+        if (qty > 0) lines.push({ sku: l.sku, quantity: qty });
+      });
+      if (!lines.length) return toast("None of the items in " + order.ref + " is in stock right now.");
+      return addToCart(lines).then(function (r) {
+        if (!r.ok) return toast(r.message);
+        location.href = "cart.html";
+      });
+    });
+  }
+
+  // Admin: every order across the store, for the People team only (the Admin page adds this section for them).
+  // Same columns as the member table, plus who placed each order and the office or venue it went to.
+  function adminOrdersHtml(orders) {
+    if (!orders.length) return '<p class="empty">No orders yet.</p>';
+    var rows = orders.map(function (o) {
+      var placer = o.placed_by
+        ? esc(o.placed_by.name) + "<br><span class=\"small muted\">" + esc(o.placed_by.email) + "</span>"
+        : "Starter kit, from onboarding";
+      return (
+        "<tr><td>" + historyRef(o) + "</td><td>" + historyPlaced(o) + "</td><td>" + historyItems(o) + "</td><td>" + esc(o.recipient.name) +
+        "</td><td>" + historyWindow(o) + "</td><td>" + historyStatus(o) + "</td><td>" + placer + "</td><td>" + esc(venueOf(o)) + "</td></tr>"
+      );
+    }).join("");
+    return '<table class="table"><thead><tr><th>Order</th><th>Date placed</th><th>Items</th><th>Recipient</th><th>Delivery window</th><th>Status</th><th>Placed by</th><th>Office or venue</th></tr></thead><tbody>' + rows + "</tbody></table>";
+  }
+
+  // The office or venue an order went to. A home address is not shown on the Admin page.
+  function venueOf(o) {
+    if (o.kit_office) return o.kit_office;
+    var r = o.recipient || {};
+    if (r.location_type === "office") return "Office: " + (r.address || "");
+    if (r.location_type === "event") return "Venue: " + (r.address || "");
+    if (r.location_type === "home") return "Home delivery";
+    return r.location_type ? "Other" : "";
+  }
+
   // Orders list
   function pageOrders(main) {
     return api("/orders").then(function (r) {
@@ -1149,6 +1245,7 @@
         main,
         '<div class="stack">' +
           header("Orders", "Your orders") +
+          '<p class="small"><a href="order-history.html">See order history</a></p>' +
           (r.data.length
             ? '<table class="table"><thead><tr><th>Order</th><th>Status</th><th>Needed by</th><th class="num">Items</th></tr></thead><tbody>' + rows + "</tbody></table>"
             : '<p class="empty">No orders yet.</p>') +
@@ -1311,6 +1408,7 @@
     renderInto(main, '<div class="stack" id="admin-root"><div>' +
       header("Admin", "Admin") + (people ? '<p class="mono mt10">Cost visible to People team only</p>' : "") + "</div>" +
       '<div id="admin-kpis"></div><div id="admin-flags"></div><div id="admin-stock"></div>' +
+      (people ? '<div id="admin-orders"></div>' : "") +
       (people ? '<div class="two-col"><div id="admin-spend"></div><div id="admin-batch"></div></div>' : "") +
       "</div>");
 
@@ -1368,6 +1466,14 @@
             });
           });
         });
+      });
+    }
+
+    if (people) {
+      api("/admin/orders").then(function (r) {
+        var box = byId("admin-orders");
+        if (!r.ok) return (box.innerHTML = errorNotice(messageOf(r)));
+        box.innerHTML = '<p class="eyebrow mb10">Order history · every order, newest first</p>' + adminOrdersHtml(r.data);
       });
     }
 
@@ -1521,6 +1627,7 @@
     gifting: pageGifting,
     product: pageProduct,
     orders: pageOrders,
+    "order-history": pageOrderHistory,
     cart: pageCart,
     details: pageDetails,
     recipient: pageRecipient,

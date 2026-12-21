@@ -138,6 +138,7 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `home_office`, `start_date`, `sizes`, `consent`). `office` is the HR office; `home_office` is the sign-up's answer, and the kit ships there. Blank `home_office`: no kit is drafted and the People team queue is told. Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |
 | `POST /admin/sizes/import` | People team | The sizes sheet as CSV text in the body. Upserts `employees`. STUB: see "Sizes sheet". |
 | `GET /admin/employees` | People team | Every employee row, with names and sizes. |
+| `GET /admin/orders` | People team | Every order across the store, newest first, read-only. Each row adds `placed_by` (name and email; null for a starter kit from onboarding). Managers are refused. |
 | `GET /admin/spend/funding?period=` | People team | Spend split by budget: company-funded (starter kits) and team-funded. The team totals in `GET /admin/spend` are unchanged. |
 | `GET /admin/headcount` | manager (own team), People team (all teams) | Headcount and counts by size per team. No names, emails or ids. |
 | `GET /admin/onboarding?status=` | People team | Onboarding to-dos, with open tasks and the starter kit. |

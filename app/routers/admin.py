@@ -21,7 +21,7 @@ from app.services import flags as flag_service
 from app.services import reconciliation
 from app.services.batch import build_office_batch
 from app.services.kpis import kpis, month_over_month_pct, spend_funding_report, spend_report, stock_board
-from app.views import flag_out, reconciliation_out
+from app.views import flag_out, order_out, reconciliation_out
 
 router = APIRouter(prefix="/admin", tags=["people team admin"])
 
@@ -72,6 +72,25 @@ def get_stock(
 ) -> list[dict]:
     """Sorted: out of stock, then low stock, then in stock."""
     return stock_board(session, settings, utcnow())
+
+
+@router.get("/orders")
+def list_all_orders(
+    user: User = Depends(PEOPLE_ONLY),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> list[dict]:
+    """Every order across the store, newest first, read-only. Each row adds who placed it (`placed_by`, null for a
+    starter kit drafted by onboarding). People team only: managers see counts, not orders (DECISIONS.md, roles)."""
+    placers = {u.id: u for u in session.scalars(select(User))}
+    stmt = select(Order).order_by(Order.created_at.desc(), Order.id.desc())
+    rows = []
+    for order in session.scalars(stmt).all():
+        row = order_out(order, user, settings)
+        placer = placers.get(order.placed_by_id) if order.placed_by_id else None
+        row["placed_by"] = {"name": placer.name, "email": placer.email} if placer else None
+        rows.append(row)
+    return rows
 
 
 @router.get("/flags")

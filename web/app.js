@@ -275,6 +275,7 @@
     if (!isHome) {
       app.insertAdjacentHTML(
         "beforeend",
+        '<a class="orders-tab" href="order-history.html">My orders</a>' +
         '<a class="cart-link" href="cart.html"><span>Basket (<span id="cart-count">0</span>)</span></a>'
       );
     }
@@ -524,7 +525,8 @@
       renderInto(
         main,
         '<div class="home-head">' +
-          '<a class="home-basket" href="cart.html">Basket (<span id="cart-count">0</span>)</a></div>' +
+          '<div class="home-actions"><a class="orders-tab" href="order-history.html">My orders</a>' +
+          '<a class="home-basket" href="cart.html">Basket (<span id="cart-count">0</span>)</a></div></div>' +
           '<section class="home-section"><span class="home-mono home-label">ORDER AGAIN</span><div class="home-row">' + kits.join("") + "</div></section>" +
           '<section class="home-section"><span class="home-mono home-label">SHOP COGNITION MERCH</span><div class="home-scroll">' + shop.map(homeTileHtml).join("") + "</div></section>" +
           '<section class="home-section home-match"><span class="home-mono home-label">MATCH IT, FOR FUN</span><div class="home-row">' + match.join("") + "</div></section>"

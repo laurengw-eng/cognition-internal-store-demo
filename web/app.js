@@ -249,7 +249,8 @@
         '<nav class="nav" id="nav">' + links + "</nav>" +
         '<div class="sidebar-foot">' + featured +
         '<div class="who" id="who"></div>' +
-          '<button type="button" class="help-toggle" id="help-toggle" aria-expanded="false">' + ICON_HELP + "Help chat</button>" +
+          '<a class="help-toggle" href="help.html">' + ICON_HELP + "Help chat</a>" +
+          '<button type="button" class="help-split" id="help-toggle" aria-expanded="false">Open beside this page</button>' +
         "</div></aside>"
     );
     var main = byId("main");

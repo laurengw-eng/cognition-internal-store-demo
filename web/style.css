@@ -713,3 +713,6 @@ body { padding-bottom: 40px; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-logo { width: 26px; height: 26px; flex: none; }
 
+/* Help chat: the sidebar link opens the full Help page; the button opens the chat beside the current page. */
+.help-split { display: block; margin-top: 6px; background: none; border: 0; padding: 4px 0; font: inherit; font-size: 13px; color: var(--muted); text-decoration: underline; cursor: pointer; }
+

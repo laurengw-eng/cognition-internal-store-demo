@@ -10,11 +10,13 @@ Threshold is counted per PRODUCT (all sizes and colours together), so 60 black a
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.constants import (
     CHANNEL_EMAIL,
     CHANNEL_PEOPLE_TEAM,
@@ -25,18 +27,51 @@ from app.constants import (
     ORDER_FLAGGED,
     ORDER_PLACED,
     ROLE_MANAGER,
+    ROLE_PEOPLE_TEAM,
 )
 from app.errors import ApiError
 from app.models import Flag, Order, User
-from app.services import ledger, outbox
+from app.services import approval, ledger, outbox
 from app.services.stock import release
 
+APPROVE_LINE = "Approve this order (one approval; the link lasts 24 hours)"
 
-def notify_team_manager(session: Session, order: Order, *, kind: str, subject: str, body: str) -> None:
+
+@dataclass(frozen=True)
+class ApprovalLinks:
+    """What a flag message needs to carry an approval link: the flag, the settings for the link, and when it was opened."""
+
+    flag: Flag
+    settings: Settings
+    issued_at: datetime
+
+
+def _people_team_approver(session: Session) -> User | None:
+    return session.scalar(select(User).where(User.role == ROLE_PEOPLE_TEAM).order_by(User.id).limit(1))
+
+
+def _with_approval_link(body: str, links: ApprovalLinks | None, approver: User | None) -> str:
+    """The message body with its one approval link for this approver. Messages that are not for approving get none."""
+    if links is None or approver is None:
+        return body
+    link = approval.approval_link(links.settings, links.flag.id, approver.id, issued_at=links.issued_at)
+    return f"{body}\n{APPROVE_LINE}: {link}"
+
+
+def notify_team_manager(
+    session: Session,
+    order: Order,
+    *,
+    kind: str,
+    subject: str,
+    body: str,
+    links: ApprovalLinks | None = None,
+) -> None:
     """Send to the manager of the ordering team. The person who ordered is never contacted about a flag.
 
     Owner's answer 8 (17 Dec 2026): a flag names the ordering team; the People team asks that team's manager
     to follow up. If the team has no manager on record, the People team queue gets the message instead.
+    With `links`, the message carries one approval link for whoever receives it (the manager, or the People team).
     """
     manager = session.scalar(
         select(User).where(User.role == ROLE_MANAGER, User.team == order.sender_team).order_by(User.id).limit(1)
@@ -48,7 +83,11 @@ def notify_team_manager(session: Session, order: Order, *, kind: str, subject: s
             kind=f"{kind}_no_manager",
             recipient="people-team-queue",
             subject=f"No manager on record for {order.sender_team}: {subject}",
-            body=f"{body}\nNo manager is recorded for {order.sender_team}, so the People team follows up.",
+            body=_with_approval_link(
+                f"{body}\nNo manager is recorded for {order.sender_team}, so the People team follows up.",
+                links,
+                _people_team_approver(session),
+            ),
             dedupe_key=f"{kind}:{order.ref}:people-team",
             order_id=order.id,
         )
@@ -59,7 +98,7 @@ def notify_team_manager(session: Session, order: Order, *, kind: str, subject: s
         kind=kind,
         recipient=manager.email,
         subject=subject,
-        body=body,
+        body=_with_approval_link(body, links, manager),
         dedupe_key=f"{kind}:{order.ref}:manager",
         order_id=order.id,
     )
@@ -77,6 +116,7 @@ def open_flag(
     breaches: dict[str, int],
     threshold: int,
     now: datetime,
+    settings: Settings,
 ) -> Flag:
     missing = [name for name in ("purpose", "headcount") if getattr(order, name) in (None, "")]
     context = {
@@ -101,7 +141,8 @@ def open_flag(
         created_at=now,
     )
     session.add(flag)
-    session.flush()
+    session.flush()  # the flag has its id now, which its approval links need
+    links = ApprovalLinks(flag=flag, settings=settings, issued_at=now)
 
     summary = ", ".join(f"{name} x {qty}" for name, qty in breaches.items())
     body_lines = [
@@ -122,7 +163,7 @@ def open_flag(
         kind="flag",
         recipient="people-team-queue",
         subject=f"Flagged order {order.ref}",
-        body=body,
+        body=_with_approval_link(body, links, _people_team_approver(session)),
         dedupe_key=f"flag:{order.ref}",
         order_id=order.id,
     )
@@ -132,8 +173,31 @@ def open_flag(
         kind="flag_follow_up",
         subject=f"Flagged order {order.ref} from {order.sender_team}: please follow up",
         body=body,
+        links=links,
     )
     return flag
+
+
+def approve_by_link(
+    session: Session,
+    flag: Flag,
+    *,
+    user: User,
+    token: str,
+    settings: Settings,
+    now: datetime,
+) -> Flag:
+    """Approve from the approval link in the flag message. Refused unless the token and the person are right (see
+    services/approval.py). Once only: a flag that is no longer pending is refused with who decided it and when.
+    Approval goes through decide(), so the order is placed, charged and receipted as the People team's approval is."""
+    approval.check_link(flag, token=token, user=user, settings=settings, now=now)
+    if flag.status == FLAG_APPROVED:
+        decider, when = approval.recorded_approval(session, flag)
+        stamp = when.strftime("%d %b %Y, %H:%M UTC") if when else "earlier"
+        raise ApiError(409, {"message": f"This order was already approved by {decider or 'someone'} on {stamp}."})
+    if flag.status == FLAG_DECLINED:
+        raise ApiError(409, {"message": "This order was already declined, so it cannot be approved."})
+    return decide(session, flag, decider_id=user.id, decision="approve", note=None, now=now)
 
 
 def decide(

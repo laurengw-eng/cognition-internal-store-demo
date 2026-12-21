@@ -14,6 +14,12 @@ from dotenv import load_dotenv
 load_dotenv()  # reads ./.env if present; real environment variables win
 
 
+# Approval links (services/approval.py). The demo defaults are for the demo only: set APPROVAL_LINK_SECRET
+# to a long random value anywhere else.
+DEMO_APPROVAL_LINK_SECRET = "demo-only-approval-link-secret"
+DEMO_PUBLIC_BASE_URL = "https://cognition-internal-store-demo.vercel.app"
+
+
 def _int(name: str, default: int) -> int:
     return int(os.environ.get(name, str(default)))
 
@@ -43,6 +49,9 @@ class Settings:
     # First-principles.md section 9: insight when stock is under about 40 days of demand.
     reorder_cover_days: int = 40
     demand_window_days: int = 30
+    # Approval links in flag messages: signs the tokens, and sets the site the link opens (the live demo by default).
+    approval_link_secret: str = DEMO_APPROVAL_LINK_SECRET
+    public_base_url: str = DEMO_PUBLIC_BASE_URL
 
 
 def load_settings() -> Settings:
@@ -59,4 +68,6 @@ def load_settings() -> Settings:
         transit_days=_int("TRANSIT_DAYS", 5),
         shipping_buffer_days=_int("SHIPPING_BUFFER_DAYS", 1),
         origin_country=os.environ.get("ORIGIN_COUNTRY", "US"),
+        approval_link_secret=os.environ.get("APPROVAL_LINK_SECRET") or DEMO_APPROVAL_LINK_SECRET,
+        public_base_url=os.environ.get("PUBLIC_BASE_URL") or DEMO_PUBLIC_BASE_URL,
     )

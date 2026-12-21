@@ -30,6 +30,7 @@ PAGES = [
     "help.html",
     "admin.html",
     "signin.html",
+    "approve.html",
 ]
 
 

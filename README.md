@@ -101,6 +101,7 @@ Each test uses its own in-memory database. 177 tests in all: the 152 from before
 | `test_stock.py` | Stock limit, stock board sort, insights, conference gear counts |
 | `test_office_rule.py` | Only the People team can send to an office |
 | `test_flags.py` | Flag threshold, People team approve and decline, flag and cancel |
+| `test_flag_approval_link.py` | Added 20 Dec 2026. Approval links in flag messages: approves once, refuses a second approval, a wrong person, an expired or a tampered link, and a link carries no address |
 | `test_cancel_window.py` | Five-minute free cancel, cut-off, role and shipped checks |
 | `test_tracking_outbox.py` | Tracking emails once per tracking number; repeats send nothing |
 | `test_batch.py` | Office batch from the employees table: consented sizes, totals, stale headcount, sheet import rules. Rewritten 17 Dec 2026 |
@@ -136,6 +137,8 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `GET /admin/stock` | manager, People team | Stock board: out of stock, then low, then in stock, with an insight per SKU. |
 | `GET /admin/flags?status=` | People team (all); manager (own team, read-only) | Flagged orders with their context. |
 | `POST /admin/flags/{id}/decide` | People team | `{"decision": "approve" \| "decline", "note": "..."}`. Recorded; no Slack message. |
+| `GET /flags/{id}/approval?token=` | the person the link was sent to (manager of the ordering team, or People team) | What the approval page shows: event context, no recipient address. Refused when the token is not valid, has expired, or was sent to someone else. Added 20 Dec 2026. |
+| `POST /flags/{id}/approve-by-link` | as above | `{"token": "..."}`. Approves once, as the People team's approval does; a second approval is refused with who approved and when. Added 20 Dec 2026. |
 | `GET /admin/batch?office=San Francisco` | People team | Office batch from `employees`: counts by item and size (consented only), totals, headcount date, stale flag. Changed 17 Dec 2026; see "Office batch" below. |
 | `GET /me/sizes` | any | The signed-in person's own sizes. Nobody else's row can be requested. |
 | `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `home_office`, `start_date`, `sizes`, `consent`). `office` is the HR office; `home_office` is the sign-up's answer, and the kit ships there. Blank `home_office`: no kit is drafted and the People team queue is told. Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |

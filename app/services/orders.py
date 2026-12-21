@@ -241,6 +241,7 @@ def place_order(
             breaches=breaches,
             threshold=settings.flag_threshold,
             now=now,
+            settings=settings,
         )
     else:
         order.status = ORDER_PLACED

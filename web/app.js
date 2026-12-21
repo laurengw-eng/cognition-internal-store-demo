@@ -2096,11 +2096,103 @@
         if (code !== "000000") return (byId("code-error").textContent = "That passcode is not right. It is 000000.");
         setEmail(email);
         forget("pending");
-        location.href = "index.html";
+        var back = load("return");
+        forget("return");
+        location.href = back || "index.html";
       });
     }
     if (pending && pending.email) codeStep(pending.email, pending.name);
     else emailStep("");
+  }
+
+  // ---- approval link (from a flag message) ----------------------------------------------------
+  // approve.html?flag=<id>&token=<token>. Shows the flag's event context (never the recipient's address), then
+  // Approve this order, which asks for a confirmation first. The server checks the token, the person and the flag.
+
+  function approvalFrame(main, body) {
+    renderInto(main, '<div class="stack">' + header("Approve an order", "Approve an order", "") + body + "</div>");
+  }
+
+  function pageApprove(main) {
+    var params = new URLSearchParams(location.search);
+    var flagId = params.get("flag");
+    var token = params.get("token");
+    if (!flagId || !token) {
+      return approvalFrame(main, errorNotice("This link is incomplete. Open the link in the flag message again."));
+    }
+    return loadApproval(main, flagId, token, "");
+  }
+
+  function loadApproval(main, flagId, token, notice) {
+    return api("/flags/" + encodeURIComponent(flagId) + "/approval?token=" + encodeURIComponent(token)).then(function (r) {
+      if (!r.ok) return approvalFrame(main, errorNotice(messageOf(r)));
+      drawApproval(main, flagId, token, r.data, notice);
+    });
+  }
+
+  function drawApproval(main, flagId, token, view, notice) {
+    var ev = view.event || {};
+    var over = Object.keys(view.breaches || {}).map(function (name) { return name + " × " + view.breaches[name]; }).join(", ");
+    var facts = [
+      ["Order", view.order_ref],
+      ["Ordering team", ev.ordering_team || "Not given"],
+      ["Purpose", ev.purpose || "Not given"],
+      ["Needed by", fmtDay(ev.date_needed)],
+      ["Headcount", ev.headcount === null || ev.headcount === undefined ? "Not given" : ev.headcount],
+      ["City", ev.city || "Not given"],
+      ["Location type", LOCATION_LABELS[ev.location_type] || ev.location_type || "Not given"],
+      ["Over the threshold", over + " (threshold " + view.threshold + ")"],
+      ["Items in the order", view.order_quantity]
+    ];
+    var table = '<table class="table"><tbody>' +
+      facts.map(function (f) { return "<tr><td>" + esc(f[0]) + "</td><td>" + esc(f[1]) + "</td></tr>"; }).join("") +
+      "</tbody></table>";
+
+    var decision;
+    if (view.status === "approved") {
+      decision = '<div class="notice"><span class="eyebrow">Approved</span>Approved by ' + esc(view.decided_by || "someone") +
+        " on " + esc(fmtTime(view.decided_at)) + ". Nothing else is needed.</div>";
+    } else if (view.status === "declined") {
+      decision = '<div class="notice warn" role="alert"><span class="eyebrow">Declined</span>This order was declined, so it cannot be approved.</div>';
+    } else {
+      decision = '<div class="btn-row"><button type="button" class="btn" id="approve-open">Approve this order</button></div>';
+    }
+
+    approvalFrame(main,
+      (notice ? '<div class="notice"><span class="eyebrow">Result</span>' + esc(notice) + "</div>" : "") +
+      '<div class="card"><p class="eyebrow">Event context</p>' + table + "</div>" +
+      decision +
+      '<p class="small muted">The recipient\'s address is not shown here. The People team holds it.</p>' +
+      '<div class="btn-row"><a class="btn secondary" href="index.html">Back to Home</a></div>');
+
+    var open = byId("approve-open");
+    if (open) {
+      open.addEventListener("click", function () {
+        popup("Approve order " + view.order_ref + "?", "Confirm approval",
+          '<p class="serif">You are approving order ' + esc(view.order_ref) + ": " + esc(view.order_quantity) +
+          " items in total (" + esc(over) + ", over the threshold of " + esc(view.threshold) + ").</p>" +
+          '<p class="note">Approved once. The approval is recorded with your name and the time.</p>',
+          [
+            {
+              label: "Confirm approval",
+              onClick: function (scrim, close) {
+                api("/flags/" + encodeURIComponent(flagId) + "/approve-by-link", { method: "POST", body: { token: token } }).then(function (r) {
+                  close();
+                  if (!r.ok) {
+                    toast(messageOf(r));
+                    return loadApproval(main, flagId, token, "");
+                  }
+                  var done = r.data;
+                  return loadApproval(main, flagId, token,
+                    "Approved. Order " + view.order_ref + " is placed. Approved by " + (done.decided_by || "you") +
+                    " on " + fmtTime(done.decided_at) + ".");
+                });
+              }
+            },
+            { label: "Cancel", secondary: true }
+          ]);
+      });
+    }
   }
 
   // ---- routing ---------------------------------------------------------------------------------
@@ -2127,7 +2219,8 @@
     "people-tasks": pageTasks,
     "people-sizes-import": pageSizesImport,
     "people-employees": pageEmployees,
-    "people-reconciliation": pageReconciliation
+    "people-reconciliation": pageReconciliation,
+    approve: pageApprove
   };
 
   function start() {
@@ -2135,7 +2228,7 @@
     document.body.classList.add("v3");
     if (page === "signin") return pageSignin();
 
-    if (!getEmail()) return (location.href = "signin.html");
+    if (!getEmail()) return signInThen(page);
     buildShell();
     var main = byId("main");
     main.innerHTML = '<p class="empty">Loading…</p>';
@@ -2143,7 +2236,7 @@
     api("/me").then(function (r) {
       if (!r.ok) {
         clearEmail();
-        return (location.href = "signin.html");
+        return signInThen(page);
       }
       state.me = r.data;
       decorateShell();
@@ -2158,6 +2251,12 @@
     }).catch(function (error) {
       renderInto(main, errorNotice(error && error.message ? error.message : "Something went wrong."));
     });
+  }
+
+  // A page that needs a sign-in first (the approval link) comes back to itself once the person has signed in.
+  function signInThen(page) {
+    if (page === "approve") store("return", location.href);
+    return (location.href = "signin.html");
   }
 
   function loadCatalogueSafely() {

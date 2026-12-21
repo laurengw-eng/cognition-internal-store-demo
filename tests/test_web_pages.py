@@ -30,7 +30,6 @@ PAGES = [
     "help.html",
     "admin.html",
     "signin.html",
-    "approve.html",
 ]
 
 
@@ -170,7 +169,7 @@ def test_help_page_calls_help_and_escalates_what_the_faq_does_not_match(client):
 
 
 def test_admin_page_calls_kpis_spend_stock_flags_and_batch(client):
-    for path in ("/api/admin/kpis", "/api/admin/spend?period=month", "/api/admin/spend?period=year", "/api/admin/stock", "/api/admin/flags?status=pending", "/api/admin/batch?office=San Francisco"):
+    for path in ("/api/admin/kpis", "/api/admin/spend?period=month", "/api/admin/spend?period=year", "/api/admin/stock", "/api/admin/flags", "/api/admin/batch?office=San Francisco"):
         assert client.get(path, headers=H(PEOPLE)).status_code == 200, path
 
 

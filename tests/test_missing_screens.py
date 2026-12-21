@@ -89,9 +89,9 @@ def test_my_sizes_cannot_be_pointed_at_another_row(client, db):
 
 def test_the_team_page_gets_flags_and_headcount_for_managers_only(client):
     _import_sheet(client)
-    assert client.get("/api/admin/flags", params={"status": "all"}, headers=H(MANAGER)).status_code == 200
+    assert client.get("/api/admin/flags", headers=H(MANAGER)).status_code == 200
     assert client.get("/api/admin/headcount", headers=H(MANAGER)).status_code == 200
-    assert client.get("/api/admin/flags", params={"status": "all"}, headers=H(MEMBER)).status_code == 403
+    assert client.get("/api/admin/flags", headers=H(MEMBER)).status_code == 403
     assert client.get("/api/admin/headcount", headers=H(MEMBER)).status_code == 403
 
 
@@ -101,12 +101,12 @@ def test_a_manager_sees_only_their_own_teams_flags_and_no_costs(client):
     member_order = client.post("/api/orders", json=order_body(member_cart, purpose="Marketing event", headcount=40), headers=H(MEMBER)).json()
     manager_cart = make_cart(client, MANAGER, [("CG-TEE-BLK-S", 60), ("CG-TEE-BLK-M", 60)])
     manager_order = client.post("/api/orders", json=order_body(manager_cart, purpose="Recruiting fair", headcount=30), headers=H(MANAGER)).json()
-    assert member_order["status"] == "flagged" and manager_order["status"] == "flagged"
+    assert member_order["status"] == "placed" and manager_order["status"] == "placed"
 
-    flags = client.get("/api/admin/flags", params={"status": "all"}, headers=H(MANAGER)).json()
+    flags = client.get("/api/admin/flags", headers=H(MANAGER)).json()
     assert [f["order_ref"] for f in flags] == [manager_order["ref"]]
-    assert member_order["ref"] not in client.get("/api/admin/flags", params={"status": "all"}, headers=H(MANAGER)).text
-    assert "cost" not in client.get("/api/admin/flags", params={"status": "all"}, headers=H(MANAGER)).text
+    assert member_order["ref"] not in client.get("/api/admin/flags", headers=H(MANAGER)).text
+    assert "cost" not in client.get("/api/admin/flags", headers=H(MANAGER)).text
 
 
 def test_the_manager_headcount_has_counts_and_no_names(client):

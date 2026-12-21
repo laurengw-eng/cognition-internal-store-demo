@@ -15,18 +15,15 @@ ONE_SIZE = "One size"
 
 # Order statuses.
 ORDER_REJECTED = "rejected"    # refused at placement; kept for the record, never reserves stock
-ORDER_FLAGGED = "flagged"      # placed, waiting for a People team decision; stock is reserved
-ORDER_PLACED = "placed"        # placed; receipts sent; stock reserved
+ORDER_PLACED = "placed"        # placed; receipts sent; stock reserved (a large order is placed too, and flagged for visibility)
 ORDER_SHIPPED = "shipped"      # tracking number received from the warehouse
 ORDER_CANCELLED = "cancelled"  # cancelled by the orderer or People team within the window
-ORDER_DECLINED = "declined"    # People team declined a flagged order
+ORDER_DECLINED = "declined"    # an open kit draft, declined when its employee withdraws consent
 # Orders that count as real demand and spend.
 LIVE_ORDER_STATUSES = (ORDER_PLACED, ORDER_SHIPPED)
 
-# Flag decisions.
-FLAG_PENDING = "pending"
-FLAG_APPROVED = "approved"
-FLAG_DECLINED = "declined"
+# Flags are for visibility only (owner's decision, 21 Dec 2026): nothing approves or declines one.
+FLAG_VISIBILITY = "visibility"
 
 # Stock states, sorted in this order on the People team's stock view (first-principles.md section 10).
 STOCK_OUT = "out_of_stock"

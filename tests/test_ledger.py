@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.constants import ORDER_CANCELLED, ORDER_PLACED
+from app.constants import FLAG_VISIBILITY, ORDER_CANCELLED, ORDER_PLACED
 from app.db import utcnow
 from app.errors import ApiError
 from app.models import Flag, LedgerEntry, Order, User
@@ -71,26 +71,15 @@ def test_placing_writes_one_charge_per_line_at_unit_cost(client, db):
     assert sum(r.amount for r in rows) == db.get(Order, order["id"]).total_cost_cents
 
 
-def test_flagged_order_is_charged_only_when_the_people_team_approves(client, db):
+def test_a_flagged_order_is_charged_when_placed_like_any_other(client, db):
     cart_id = make_cart(client, MEMBER, [("CG-HOOD-BLK-S", 50), ("CG-HOOD-BLK-M", 51)])
     order = client.post("/api/orders", json=order_body(cart_id, purpose="Launch", headcount=40), headers=H(MEMBER)).json()
-    assert order["status"] == "flagged"
-    assert _entries(db, order["id"]) == []
-
-    flag_id = db.scalar(select(Flag.id).where(Flag.order_id == order["id"]))
-    assert client.post(f"/api/admin/flags/{flag_id}/decide", json={"decision": "approve"}, headers=H(PEOPLE)).status_code == 200
+    assert order["status"] == ORDER_PLACED
+    assert db.scalar(select(Flag.status).where(Flag.order_id == order["id"])) == FLAG_VISIBILITY
 
     rows = _entries(db, order["id"])
     assert sorted(r.amount for r in rows) == sorted([50 * HOODIE_COST, 51 * HOODIE_COST])
     assert all(r.kind == "charge" for r in rows)
-
-
-def test_declined_flagged_order_is_never_charged(client, db):
-    cart_id = make_cart(client, MEMBER, [("CG-HOOD-BLK-S", 50), ("CG-HOOD-BLK-M", 51)])
-    order = client.post("/api/orders", json=order_body(cart_id), headers=H(MEMBER)).json()
-    flag_id = db.scalar(select(Flag.id).where(Flag.order_id == order["id"]))
-    client.post(f"/api/admin/flags/{flag_id}/decide", json={"decision": "decline"}, headers=H(PEOPLE))
-    assert _entries(db, order["id"]) == []
 
 
 def test_cancel_inside_the_window_reverses_the_charge_equal_and_opposite(client, db):

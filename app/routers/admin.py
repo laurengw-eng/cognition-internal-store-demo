@@ -1,5 +1,5 @@
-"""People team admin. Roles: KPIs and stock for managers and the People team; spend, flags,
-the office batch and flag decisions for the People team only (see DECISIONS.md)."""
+"""People team admin. Roles: KPIs and stock for managers and the People team; spend, the office batch
+for the People team only; flags (for visibility) for managers (their team) and the People team (all). See DECISIONS.md."""
 
 from __future__ import annotations
 
@@ -11,13 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.constants import FLAG_PENDING, ROLE_MANAGER, ROLE_PEOPLE_TEAM
+from app.constants import ROLE_MANAGER, ROLE_PEOPLE_TEAM
 from app.db import utcnow
 from app.deps import get_session, get_settings, require_roles
 from app.errors import ApiError
 from app.models import Flag, Order, ReconciliationItem, User
-from app.schemas import FlagDecisionIn, ReconciliationDecisionIn
-from app.services import flags as flag_service
+from app.schemas import ReconciliationDecisionIn
 from app.services import reconciliation
 from app.services.batch import build_office_batch
 from app.services.kpis import kpis, month_over_month_pct, spend_funding_report, spend_report, stock_board
@@ -95,41 +94,14 @@ def list_all_orders(
 
 @router.get("/flags")
 def list_flags(
-    status: Literal["pending", "approved", "declined", "all"] = "pending",
     user: User = Depends(MANAGER_OR_PEOPLE),
     session: Session = Depends(get_session),
 ) -> list[dict]:
-    """People team sees every flag. A manager sees, read-only, flags for their own team."""
+    """Flags for visibility. The People team sees every flag. A manager sees, read-only, flags for their own team."""
     stmt = select(Flag).join(Order, Order.id == Flag.order_id).order_by(Flag.created_at.desc())
-    if status != "all":
-        stmt = stmt.where(Flag.status == status)
     if user.role == ROLE_MANAGER:
         stmt = stmt.where(Order.sender_team == user.team)
     return [flag_out(f, user) for f in session.scalars(stmt).all()]
-
-
-@router.post("/flags/{flag_id}/decide")
-def decide_flag(
-    flag_id: int,
-    body: FlagDecisionIn,
-    user: User = Depends(PEOPLE_ONLY),
-    session: Session = Depends(get_session),
-) -> dict:
-    """Record the People team's decision. No Slack message is sent in this build (brief)."""
-    flag = session.get(Flag, flag_id)
-    if flag is None:
-        raise ApiError(404, {"message": "Flag not found."})
-    if flag.status != FLAG_PENDING:
-        raise ApiError(409, {"message": f"This flag is already {flag.status}."})
-    flag = flag_service.decide(
-        session,
-        flag,
-        decider_id=user.id,
-        decision=body.decision,
-        note=body.note,
-        now=utcnow(),
-    )
-    return flag_out(flag, user)
 
 
 @router.get("/batch")

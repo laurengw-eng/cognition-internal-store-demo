@@ -2,7 +2,7 @@
 
 **Live demo:** https://cognition-internal-store-demo.vercel.app (sign in with `people@example.com`, `manager@example.com` or `member@example.com`; the passcode is `000000`). This is a wireframe demo, not the company's website.
 
-The Python backend for an internal merch store built for Cognition. Staff order merch for events, recruiting and marketing. The People team approves large orders and handles office batches. The goal of the website is self-sufficiency, with less friction and fewer mistakes.
+The Python backend for an internal merch store built for Cognition. Staff order merch for events, recruiting and marketing. Large orders go through with no approval and are flagged to the People team for visibility; the People team handles office batches. The goal of the website is self-sufficiency, with less friction and fewer mistakes.
 
 This is a demo, built and iterated on for my portfolio. It shows the thinking behind the merch store: stock limits, the office rule, flags for large orders, the cancel window, tracking, the People team's view, and onboarding (starter kits and the sizes sheet). Stubs stand in for everything that touches another system.
 
@@ -28,7 +28,7 @@ The pages in `web/` are plain HTML, CSS and JavaScript with no build step. FastA
 
 - Open `/`, then sign in on the mock sign-in page with `member@example.com`, `manager@example.com` or `people@example.com`. The second step accepts any six digits; nothing is checked.
 - Every feature is clickable: the shop and its collections, the product page with stock messages, the five checkout steps (the office warning, the date calendar with the delivery window), orders and the order page, the help chat with its escalation button, Customer gifting (Kit 1 to 3), the People team admin (KPIs, flags, stock, the spend toggle, the office batch).
-- Anything that would connect to Slack, the vendor or the headcount sheet opens a popup that says what the connected version would do. Nothing is sent. A flagged order's card has a "Message <team> manager" button, which prepares a Slack message to the manager of the team that ordered; the People team does not contact the orderer.
+- Anything that would connect to Slack, the vendor or the headcount sheet opens a popup that says what the connected version would do. Nothing is sent. A flag is shown for visibility only, with no action.
 - The three kits on Home are v3's names and contents: **Conference kit** (Hoodie x 40, Crew neck x 60, Devin otter plush x 20, Drink bottle x 40), **Campus recruiting kit** (T-shirt x 120, Denim hat x 60) and **New starter kit** (T-shirt x 1, Hoodie x 1, Drink bottle x 1). "Order again" adds a kit's items to the one basket, sized as the product page spreads a quantity, then opens the basket. Lines above what is in stock are left out, and the basket shows what was added. These are not the onboarding starter-kit rule, which is still to confirm.
 - The basket shows a demo banner, "Demo: reminder sent by Slack in the live version". It marks the phase-one cart reminder (Slack before 5:00 PM local time, with "Don't remind me again" and "Yes, checkout"). The demo sends nothing.
 - Demo data resets on each deploy. The start command is:
@@ -100,8 +100,7 @@ Each test uses its own in-memory database. 177 tests in all: the 152 from before
 | `test_api.py` | Sign-in, catalogue, cart and order basics |
 | `test_stock.py` | Stock limit, stock board sort, insights, conference gear counts |
 | `test_office_rule.py` | Only the People team can send to an office |
-| `test_flags.py` | Flag threshold, People team approve and decline, flag and cancel |
-| `test_flag_approval_link.py` | Added 20 Dec 2026. Approval links in flag messages: approves once, refuses a second approval, a wrong person, an expired or a tampered link, and a link carries no address |
+| `test_flags.py` | Flag threshold (21 Dec 2026: a large order is placed and charged at once, and flagged for visibility only), the notice's text and privacy, who sees which flags, cancel |
 | `test_cancel_window.py` | Five-minute free cancel, cut-off, role and shipped checks |
 | `test_tracking_outbox.py` | Tracking emails once per tracking number; repeats send nothing |
 | `test_batch.py` | Office batch from the employees table: consented sizes, totals, stale headcount, sheet import rules. Rewritten 17 Dec 2026 |
@@ -124,7 +123,7 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `POST /cart` | any | Create a cart from `lines` (`sku`, `quantity`). Stock is not refused here; it shows as a warning. Returns `ship_window`, the window's breakdown. |
 | `GET /cart/{id}` | owner | Read a cart, with `ship_window`. |
 | `PATCH /cart/{id}` | owner | Replace the cart's lines. Returns `ship_window`. |
-| `POST /orders` | any | Place an order. 201 when `placed` or `flagged`, with `ship_window`. 422 with `status: rejected`, `message` and `reason` otherwise; a too-soon date also returns `earliest_date_needed` and `ship_window`. |
+| `POST /orders` | any | Place an order. 201 when `placed` (a large order is placed too, with its flag), with `ship_window`. 422 with `status: rejected`, `message` and `reason` otherwise; a too-soon date also returns `earliest_date_needed` and `ship_window`. |
 | `GET /orders` (`?all=true`) | any; People team with `all` | The caller's orders. |
 | `GET /orders/{id}` | owner or People team | One order. |
 | `POST /orders/{id}/cancel` | owner or People team | Cancel: free for 5 minutes, then until the cut-off. Writes a reversal for each budget charge. A second cancel returns the order and changes nothing. Outside the window: 409. |
@@ -135,10 +134,7 @@ All under `/api`. Roles: **any** means any signed-in user.
 | `GET /admin/kpis` | manager, People team | KPIs from first-principles.md section 7. Spend change for the People team only. |
 | `GET /admin/spend?period=month\|year` | People team | Spend by team, read from the budget ledger (charges minus reversals). |
 | `GET /admin/stock` | manager, People team | Stock board: out of stock, then low, then in stock, with an insight per SKU. |
-| `GET /admin/flags?status=` | People team (all); manager (own team, read-only) | Flagged orders with their context. |
-| `POST /admin/flags/{id}/decide` | People team | `{"decision": "approve" \| "decline", "note": "..."}`. Recorded; no Slack message. |
-| `GET /flags/{id}/approval?token=` | the person the link was sent to (manager of the ordering team, or People team) | What the approval page shows: event context, no recipient address. Refused when the token is not valid, has expired, or was sent to someone else. Added 20 Dec 2026. |
-| `POST /flags/{id}/approve-by-link` | as above | `{"token": "..."}`. Approves once, as the People team's approval does; a second approval is refused with who approved and when. Added 20 Dec 2026. |
+| `GET /admin/flags` | People team (all); manager (own team, read-only) | Large orders flagged for visibility, with their context. No decision is made on a flag. |
 | `GET /admin/batch?office=San Francisco` | People team | Office batch from `employees`: counts by item and size (consented only), totals, headcount date, stale flag. Changed 17 Dec 2026; see "Office batch" below. |
 | `GET /me/sizes` | any | The signed-in person's own sizes. Nobody else's row can be requested. |
 | `POST /webhooks/onboarding` | onboarding secret | Onboarding event (`event_id`, `employee_id`, `name`, `email`, `office`, `home_office`, `start_date`, `sizes`, `consent`). `office` is the HR office; `home_office` is the sign-up's answer, and the kit ships there. Blank `home_office`: no kit is drafted and the People team queue is told. Idempotent on `event_id`. Header `X-Onboarding-Secret`. Consent on drafts a starter kit. |
@@ -218,7 +214,7 @@ Design v3 (`d_36bf8a4c30df4df85fc9`) artboards, and what each one calls. The v4 
 | Checkout: 4 (v4 8.1 to 8.4). The five steps, cart to date | `POST /cart`; `GET /cart/{id}`; `PATCH /cart/{id}`; `GET /me` for the sender defaults; `recipient` in `POST /orders`, where an office address by a non-People-team user returns 422 with the purpose question; `date_needed` in `POST /orders`, and no ship date is chosen |
 | Order and help: 6 (v4 8.5 and 9). Order placed, cancel window, Contact, help | `POST /orders` response; `POST /orders/{id}/cancel`; `GET /orders/{id}`; `POST /help/messages` |
 | Product page: 3 (v4 10). N in stock, lead time, substitute | `GET /products/{id}`; a 422 with "N in stock" from `POST /orders` |
-| People team admin: 7 (v4 12). KPIs, spend, stock, flags, office batch: 9 | `GET /admin/kpis`; `GET /admin/spend`; `GET /admin/stock`; `GET /admin/flags`; `POST /admin/flags/{id}/decide`; `GET /admin/batch` |
+| People team admin: 7 (v4 12). KPIs, spend, stock, flags, office batch: 9 | `GET /admin/kpis`; `GET /admin/spend`; `GET /admin/stock`; `GET /admin/flags`; `GET /admin/batch` |
 | Warehouse (tracking and stock sync), no artboard | `POST /webhooks/warehouse` |
 
 ## Code layout
@@ -240,7 +236,7 @@ app/
     ledger.py         budget ledger: charges, reversals, idempotency keys
     webhooks.py       warehouse events, processed once per event ID
     stock.py          stock limit and reservations
-    flags.py          flag threshold, People team queue, decisions
+    flags.py          flag threshold, visibility notices to the People team queue and the ordering team's manager
     outbox.py         every outgoing message, recorded (stub delivery)
     tracking.py       tracking numbers, tracking emails, warehouse stock updates
     shipping.py       ship-by and cancel cut-off from the date needed
@@ -267,7 +263,7 @@ Added 17 Dec 2026: the sizes sheet (CSV sample, not Excel), office stock (sample
 - **Outgoing messages.** Email, SMS, the People team queue and warehouse pushes are written to the `outbox` table and logged. Nothing is delivered.
 - **Warehouse.** `StubWarehouseClient` answers lead times from a table, and records pushed demand. The real API goes behind the `WarehouseClient` interface.
 - **Warehouse sync schedule.** No scheduler. Run `python -m app.services.warehouse` by hand.
-- **Slack.** Not connected. Flag decisions are recorded without a Slack message, as the brief asks.
+- **Slack.** Not connected. Flags are recorded and sent to the outbox without a Slack message, as the brief asks. The merch Slack channel the owner named for flags is not built.
 - **Help chat.** Keyword FAQ only. Phase two would let it act on the page.
 - **Shipping.** Ship-by is calculated and stored. No carrier or pick job. The ship window is processing + restock + transit + buffer, in business days (final round, 17 Dec 2026).
 - **Photos.** None. `image_url` is empty.

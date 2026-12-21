@@ -62,7 +62,6 @@
 
   var STATUS_LABELS = {
     placed: "Placed",
-    flagged: "Placed, checked by People team",
     shipped: "Shipped",
     cancelled: "Cancelled",
     rejected: "Not placed",
@@ -703,7 +702,7 @@
             '<p class="small" id="basket-total"></p>' +
             '<p class="stock-msg hidden" id="basket-warn">Some sizes are above what is in stock. Lower the quantity to add them.</p>' +
             '<div class="btn-row"><button type="button" class="btn" id="add-basket" disabled>Add 0 to basket</button></div>' +
-            '<p class="pdp-note">You can order anything in stock. Quantities above what the warehouse holds cannot be ordered, and larger orders are flagged for People team review.</p>' +
+            '<p class="pdp-note">You can order anything in stock. Quantities above what the warehouse holds cannot be ordered, and larger orders are flagged to the People team for visibility.</p>' +
             "</div></div>"
         );
         main.querySelectorAll("[data-colour]").forEach(function (b) {
@@ -1123,7 +1122,7 @@
         var n = lineName(l);
         return "<tr><td>" + esc(n.name) + "</td><td>" + esc(n.variant) + '</td><td class="num">' + l.quantity + "</td></tr>";
       }).join("");
-      var cancellable = o.status === "placed" || o.status === "flagged";
+      var cancellable = o.status === "placed";
       var tracking = o.tracking_number
         ? '<p>Tracking number <strong>' + esc(o.tracking_number) + "</strong> with " + esc(o.carrier || "the carrier") + ".</p>"
         : '<p>No tracking number yet. Expected by ' + esc(fmtDay(o.ship_by)) + ", our shipping schedule. The warehouse's own estimate is not connected in this demo, so no earlier date is shown.</p>";
@@ -1131,7 +1130,6 @@
       var html =
         '<div class="stack narrow">' +
         header(eyebrow, title) +
-        (o.status === "flagged" ? '<div class="notice"><span class="eyebrow">Placed</span>The People team reviews larger orders after they are placed. Nothing is needed from you.</div>' : "") +
         (o.status === "cancelled" ? '<div class="notice"><span class="eyebrow">Cancelled</span>This order was cancelled. Its stock was released.</div>' : "") +
         (step ? '<div class="card"><p class="serif">You and the recipient will both get a receipt listing the items. Tracking emails go out automatically when the warehouse sends the parcel.</p></div>' : "") +
         '<div class="card"><p class="eyebrow" id="cancel-label"></p>' +
@@ -1518,13 +1516,13 @@
     });
 
     if (people) {
-      api("/admin/flags?status=pending").then(function (r) {
+      api("/admin/flags").then(function (r) {
         var box = byId("admin-flags");
         if (!r.ok) return (box.innerHTML = errorNotice(messageOf(r)));
         if (!r.data.length) {
-          return (box.innerHTML = '<p class="eyebrow mb10">Flags to decide</p><p class="empty">No flags are waiting for a decision.</p>');
+          return (box.innerHTML = '<p class="eyebrow mb10">Flags</p><p class="empty">No large orders have been flagged.</p>');
         }
-        box.innerHTML = '<p class="eyebrow mb10">Flags to decide</p><div class="stack sm">' +
+        box.innerHTML = '<p class="eyebrow mb10">Flags, for visibility</p><div class="stack sm">' +
           r.data.map(function (f) {
             var breaches = Object.keys(f.breaches || {}).map(function (name) {
               return esc(name) + " × " + f.breaches[name] + " (over " + f.threshold + ")";
@@ -1537,22 +1535,9 @@
               "<h3>" + breaches + "</h3>" +
               '<p class="serif">' + esc(c.purpose || "No purpose given") + " · needed by " + esc(fmtDay(c.date_needed)) +
               (c.headcount ? " · " + c.headcount + " people" : "") + "</p>" + missing +
-              '<div class="btn-row"><button type="button" class="btn secondary" data-message="' + f.id + '">' +
-              esc(c.sender_team ? "Message " + c.sender_team + " manager" : "Message the ordering team's manager") + "</button></div></div>"
+              '<p class="small muted">' + esc(FLAG_NOTE) + "</p></div>"
             );
           }).join("") + "</div>";
-        // The message goes to the manager of the team that ordered. The People team does not contact the orderer.
-        box.querySelectorAll("[data-message]").forEach(function (b) {
-          b.addEventListener("click", function () {
-            var f = r.data.filter(function (x) { return String(x.id) === b.getAttribute("data-message"); })[0];
-            var team = (f.context && f.context.sender_team) || "the ordering team";
-            slackPrepare({
-              title: "Message the " + team + " manager",
-              to: team + " manager (Slack)",
-              text: "Hi, order " + f.order_ref + " from your team is over the flag threshold. Could you follow up with the person who ordered and confirm the purpose and quantity? The People team does not contact the orderer directly."
-            });
-          });
-        });
       });
     }
 
@@ -1652,7 +1637,8 @@
   var TASK_KIND_LABELS = { assemble_kit_on_site: "Assemble kit on site", ship_kit: "Ship kit", confirm_home_office: "Confirm home office" };
   var TODO_LABELS = { open: "Open", appropriately_onboarded: "Appropriately onboarded" };
   var TASK_LABELS = { open: "Open", done: "Done", cancelled: "Cancelled" };
-  var FLAG_LABELS = { pending: "Waiting for the People team", approved: "Approved", declined: "Declined" };
+  // Flags are for visibility only: nobody approves or declines one, so every flag reads the same.
+  var FLAG_NOTE = "For visibility. No action needed.";
   var RECON_LABELS = { event_conflict: "Event came again with other details", tracking_replaced: "New tracking number" };
 
   // The Admin page's section list. Each link shows only to the roles it is for.
@@ -1726,7 +1712,7 @@
   // Team (manager). The team's flags, read only, and its headcount as counts. No names, costs or individual sizes.
   function pageTeam(main) {
     if (!isManager()) return refused(main, "Team", "managers");
-    return Promise.all([api("/admin/headcount"), api("/admin/flags?status=all")]).then(function (res) {
+    return Promise.all([api("/admin/headcount"), api("/admin/flags")]).then(function (res) {
       var heads = res[0];
       var flags = res[1];
       var headBox = !heads.ok
@@ -1740,12 +1726,12 @@
       var flagBox = !flags.ok
         ? errorNotice(messageOf(flags))
         : flags.data.length
-          ? '<table class="table"><thead><tr><th>Order</th><th>Status</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th></tr></thead><tbody>' +
+          ? '<table class="table"><thead><tr><th>Order</th><th>Flag</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th></tr></thead><tbody>' +
             flags.data.map(function (f) {
               var c = f.context || {};
               var over = Object.keys(f.breaches || {}).map(function (name) { return esc(name) + " × " + f.breaches[name]; }).join("<br>");
               var headcount = c.headcount === null || c.headcount === undefined ? "Not given" : c.headcount;
-              return "<tr><td>" + esc(f.order_ref) + "</td><td>" + esc(FLAG_LABELS[f.status] || f.status) + "</td><td>" + over +
+              return "<tr><td>" + esc(f.order_ref) + "</td><td>" + esc(FLAG_NOTE) + "</td><td>" + over +
                 "</td><td>" + esc(c.purpose || "Not given") + "</td><td>" + esc(fmtDay(c.date_needed)) + '</td><td class="num">' + esc(headcount) + "</td></tr>";
             }).join("") + "</tbody></table>"
           : '<p class="empty">No flags for your team.</p>';
@@ -2105,96 +2091,6 @@
     else emailStep("");
   }
 
-  // ---- approval link (from a flag message) ----------------------------------------------------
-  // approve.html?flag=<id>&token=<token>. Shows the flag's event context (never the recipient's address), then
-  // Approve this order, which asks for a confirmation first. The server checks the token, the person and the flag.
-
-  function approvalFrame(main, body) {
-    renderInto(main, '<div class="stack">' + header("Approve an order", "Approve an order", "") + body + "</div>");
-  }
-
-  function pageApprove(main) {
-    var params = new URLSearchParams(location.search);
-    var flagId = params.get("flag");
-    var token = params.get("token");
-    if (!flagId || !token) {
-      return approvalFrame(main, errorNotice("This link is incomplete. Open the link in the flag message again."));
-    }
-    return loadApproval(main, flagId, token, "");
-  }
-
-  function loadApproval(main, flagId, token, notice) {
-    return api("/flags/" + encodeURIComponent(flagId) + "/approval?token=" + encodeURIComponent(token)).then(function (r) {
-      if (!r.ok) return approvalFrame(main, errorNotice(messageOf(r)));
-      drawApproval(main, flagId, token, r.data, notice);
-    });
-  }
-
-  function drawApproval(main, flagId, token, view, notice) {
-    var ev = view.event || {};
-    var over = Object.keys(view.breaches || {}).map(function (name) { return name + " × " + view.breaches[name]; }).join(", ");
-    var facts = [
-      ["Order", view.order_ref],
-      ["Ordering team", ev.ordering_team || "Not given"],
-      ["Purpose", ev.purpose || "Not given"],
-      ["Needed by", fmtDay(ev.date_needed)],
-      ["Headcount", ev.headcount === null || ev.headcount === undefined ? "Not given" : ev.headcount],
-      ["City", ev.city || "Not given"],
-      ["Location type", LOCATION_LABELS[ev.location_type] || ev.location_type || "Not given"],
-      ["Over the threshold", over + " (threshold " + view.threshold + ")"],
-      ["Items in the order", view.order_quantity]
-    ];
-    var table = '<table class="table"><tbody>' +
-      facts.map(function (f) { return "<tr><td>" + esc(f[0]) + "</td><td>" + esc(f[1]) + "</td></tr>"; }).join("") +
-      "</tbody></table>";
-
-    var decision;
-    if (view.status === "approved") {
-      decision = '<div class="notice"><span class="eyebrow">Approved</span>Approved by ' + esc(view.decided_by || "someone") +
-        " on " + esc(fmtTime(view.decided_at)) + ". Nothing else is needed.</div>";
-    } else if (view.status === "declined") {
-      decision = '<div class="notice warn" role="alert"><span class="eyebrow">Declined</span>This order was declined, so it cannot be approved.</div>';
-    } else {
-      decision = '<div class="btn-row"><button type="button" class="btn" id="approve-open">Approve this order</button></div>';
-    }
-
-    approvalFrame(main,
-      (notice ? '<div class="notice"><span class="eyebrow">Result</span>' + esc(notice) + "</div>" : "") +
-      '<div class="card"><p class="eyebrow">Event context</p>' + table + "</div>" +
-      decision +
-      '<p class="small muted">The recipient\'s address is not shown here. The People team holds it.</p>' +
-      '<div class="btn-row"><a class="btn secondary" href="index.html">Back to Home</a></div>');
-
-    var open = byId("approve-open");
-    if (open) {
-      open.addEventListener("click", function () {
-        popup("Approve order " + view.order_ref + "?", "Confirm approval",
-          '<p class="serif">You are approving order ' + esc(view.order_ref) + ": " + esc(view.order_quantity) +
-          " items in total (" + esc(over) + ", over the threshold of " + esc(view.threshold) + ").</p>" +
-          '<p class="note">Approved once. The approval is recorded with your name and the time.</p>',
-          [
-            {
-              label: "Confirm approval",
-              onClick: function (scrim, close) {
-                api("/flags/" + encodeURIComponent(flagId) + "/approve-by-link", { method: "POST", body: { token: token } }).then(function (r) {
-                  close();
-                  if (!r.ok) {
-                    toast(messageOf(r));
-                    return loadApproval(main, flagId, token, "");
-                  }
-                  var done = r.data;
-                  return loadApproval(main, flagId, token,
-                    "Approved. Order " + view.order_ref + " is placed. Approved by " + (done.decided_by || "you") +
-                    " on " + fmtTime(done.decided_at) + ".");
-                });
-              }
-            },
-            { label: "Cancel", secondary: true }
-          ]);
-      });
-    }
-  }
-
   // ---- routing ---------------------------------------------------------------------------------
 
   var PAGES = {
@@ -2219,8 +2115,7 @@
     "people-tasks": pageTasks,
     "people-sizes-import": pageSizesImport,
     "people-employees": pageEmployees,
-    "people-reconciliation": pageReconciliation,
-    approve: pageApprove
+    "people-reconciliation": pageReconciliation
   };
 
   function start() {
@@ -2228,7 +2123,7 @@
     document.body.classList.add("v3");
     if (page === "signin") return pageSignin();
 
-    if (!getEmail()) return signInThen(page);
+    if (!getEmail()) return signInThen();
     buildShell();
     var main = byId("main");
     main.innerHTML = '<p class="empty">Loading…</p>';
@@ -2236,7 +2131,7 @@
     api("/me").then(function (r) {
       if (!r.ok) {
         clearEmail();
-        return signInThen(page);
+        return signInThen();
       }
       state.me = r.data;
       decorateShell();
@@ -2253,9 +2148,7 @@
     });
   }
 
-  // A page that needs a sign-in first (the approval link) comes back to itself once the person has signed in.
-  function signInThen(page) {
-    if (page === "approve") store("return", location.href);
+  function signInThen() {
     return (location.href = "signin.html");
   }
 

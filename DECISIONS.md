@@ -485,7 +485,7 @@ The owner's instruction of 20 Dec 2026: build the missing screens now, and the o
   - Managers: whether the headcount should show counts by size. The Team page shows headcount and consented count only.
   - "Same kind" for substitutes is now the category (owner's decision A, 20 Dec 2026). A hoodie and a crew neck share "tops", so they substitute both ways; a tote bag never matches a hoodie.
 
-## Added 20 Dec 2026: approval links from the flag message
+## Added 20 Dec 2026: approval links from the flag message (removed 21 Dec 2026)
 
 The owner's instruction of 20 Dec 2026: the Slack Approve button may not handle clicks, so each flag message carries a link to an approval page on the store instead.
 
@@ -496,3 +496,14 @@ The owner's instruction of 20 Dec 2026: the Slack Approve button may not handle 
 - **The approval page** (`web/approve.html`, routed in `web/app.js`) shows the event context: purpose, date needed, headcount, city, location type, ordering team, the breaches and the order's quantity. It never shows the recipient's address. A person who is not signed in is sent to sign-in and comes back to the link. The confirm step names the order and its quantity.
 - **Endpoints.** `GET /api/flags/{id}/approval?token=` (what the page shows) and `POST /api/flags/{id}/approve-by-link` with `{"token": "..."}`. Both check the same things.
 - **Not built.** No Slack button or message action. No email to the orderer on approval beyond the receipts the approval already sends. The link cannot be re-issued from the app; a new flag message gives a new link.
+
+## Owner's decision, 21 Dec 2026: flags are for visibility, orders go through
+
+The owner's decision: orders go through automatically. Large orders are flagged to the merch Slack channel for visibility only. There is no approval step. This replaces the People team's approve and decline on flags (section 5, and open question 11 on who may approve a flagged order) and the approval links of 20 Dec 2026, which are removed.
+
+- **The order.** Every order is placed, charged and receipted when it is placed, including one over the flag threshold. Before this change a flagged order waited, unplaced and uncharged, for the People team's decision (`ORDER_FLAGGED`). Stock, the office rule and the cancel window are unchanged. Cancelling a flagged order works like any other cancel: its stock is released and its charge reversed. Its flag stays as it was, for visibility.
+- **The flag.** A flag records the breach and the event context. Its status is `visibility`, and no one decides it. The People team's queue gets the notice (`flag`), and the ordering team's manager gets it by email (`flag_follow_up`, or `flag_follow_up_no_manager` to the queue when none is on record). The notice starts "Large order, flagged for visibility. No approval needed. The order has gone through." It carries the event context, names the team and not the person, and holds no street address and no approval link. It asks nobody to follow up.
+- **Removed.** `POST /api/admin/flags/{id}/decide` and its request body, `FlagDecisionIn`. The approval link: `GET /api/flags/{id}/approval`, `POST /api/flags/{id}/approve-by-link`, the token helper (`app/services/approval.py`), `web/approve.html`, the `APPROVAL_LINK_SECRET` and `PUBLIC_BASE_URL` settings, and the "Message <team> manager" button on the People team's flag card. The flag decision columns (`decided_at`, `decided_by_id`, `decision_note`) are gone from the flag.
+- **Kept.** `GET /api/admin/flags`: the People team sees every flag, and a manager sees only their own team's flags, with no address. The Team page and the People team's Admin page show each flag as "For visibility. No action needed."
+- **Not built.** The merch Slack channel the owner named. No Slack message is sent in this build, so the flag reaches the People team's queue and the manager by email in the outbox, as before. Ours: when the channel is connected, the flag notice is the message to post.
+- **Open.** The sample data's flag follow-up (7A, 18 Dec 2026) still routes to the team's manager, now for visibility only. Whether managers should keep the flag at all is for the owner.

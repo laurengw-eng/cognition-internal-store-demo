@@ -177,8 +177,6 @@ def flag_out(flag: Flag, user: User) -> dict[str, Any]:
         "breaches": flag.breaches,
         "context": context,
         "created_at": flag.created_at.isoformat(),
-        "decided_at": flag.decided_at.isoformat() if flag.decided_at else None,
-        "decision_note": flag.decision_note,
     }
     return out
 

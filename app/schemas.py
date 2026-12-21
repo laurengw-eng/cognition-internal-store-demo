@@ -71,17 +71,6 @@ class OrderIn(BaseModel):
     headcount: int | None = Field(default=None, ge=1, le=100000)
 
 
-class FlagDecisionIn(BaseModel):
-    decision: Literal["approve", "decline"]
-    note: str | None = Field(default=None, max_length=500)
-
-
-class ApprovalLinkIn(BaseModel):
-    """The token from a flag message's approval link (services/approval.py)."""
-
-    token: str = Field(min_length=1, max_length=300)
-
-
 class ReconciliationDecisionIn(BaseModel):
     decision: Literal["approve", "decline"]
     note: str | None = Field(default=None, max_length=500)

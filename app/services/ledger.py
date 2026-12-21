@@ -1,8 +1,8 @@
 """Budget ledger: the record of what each order cost its team, in integer cents.
 
 Rules (DECISIONS.md, 'Added 17 Dec 2026'):
-  - A non-flagged order writes one charge per order line, at the line's unit cost times its quantity.
-  - A flagged order writes its charges only when the People team approves it.
+  - Every order writes one charge per order line when it is placed, at the line's unit cost times its quantity.
+    A large (flagged) order is charged the same way: its flag is for visibility and holds no charge.
   - Cancelling an order writes a reversal for each of its charges: the same amount, negated.
   - Every entry has an idempotency_key, unique in the table. Writing the same entry twice is a no-op,
     so a repeated cancel cannot reverse a charge twice.

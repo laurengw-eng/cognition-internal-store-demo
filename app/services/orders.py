@@ -19,11 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.constants import (
-    FLAG_DECLINED,
     FULFIL_ON_SITE,
-    FLAG_PENDING,
     ORDER_CANCELLED,
-    ORDER_FLAGGED,
     ORDER_PLACED,
     ORDER_REJECTED,
     ROLE_PEOPLE_TEAM,
@@ -220,7 +217,7 @@ def place_order(
                 reason=f"{variant.product.name} {variant.colour or ''} {variant.size or ''} ({variant.sku}): {message}".replace("  ", " ").strip(),
             )
 
-    # Accepted: reserve stock, schedule shipping, then place or flag.
+    # Accepted: reserve stock, schedule shipping, then place. A large order is placed too and flagged for visibility.
     for variant, qty in per_variant.values():
         reserve(variant, qty)
     order.total_cost_cents = sum(line.unit_cost_cents * line.quantity for line in order.lines)
@@ -232,21 +229,12 @@ def place_order(
     quantities: dict[str, int] = {}
     for variant, qty in per_variant.values():
         quantities[variant.product.name] = quantities.get(variant.product.name, 0) + qty
+    order.status = ORDER_PLACED
+    ledger.write_charges(session, order, now=now)
+    emit_receipts(session, order)
     breaches = flags.breaches_for(quantities, settings.flag_threshold)
     if breaches:
-        order.status = ORDER_FLAGGED
-        flags.open_flag(
-            session,
-            order,
-            breaches=breaches,
-            threshold=settings.flag_threshold,
-            now=now,
-            settings=settings,
-        )
-    else:
-        order.status = ORDER_PLACED
-        ledger.write_charges(session, order, now=now)
-        emit_receipts(session, order)
+        flags.open_flag(session, order, breaches=breaches, threshold=settings.flag_threshold, now=now)
 
     session.delete(cart)
     session.commit()
@@ -254,7 +242,7 @@ def place_order(
 
 
 def emit_receipts(session: Session, order: Order) -> None:
-    """Receipt to the sender and to the recipient, at placement (or at approval for flagged orders)."""
+    """Receipt to the sender and to the recipient, at placement."""
     lines = "\n".join(
         f"- {line.quantity} x {line.variant.product.name} {line.variant.colour or ''} {line.variant.size or ''}".replace("  ", " ").rstrip()
         for line in order.lines
@@ -290,7 +278,7 @@ def cancel_order(session: Session, *, order: Order, user: User, settings: Settin
         raise ApiError(403, {"message": "You can only cancel your own orders."})
     if order.status == ORDER_CANCELLED:
         return order
-    if order.status not in (ORDER_PLACED, ORDER_FLAGGED):
+    if order.status != ORDER_PLACED:
         raise ApiError(409, {"message": f"An order that is {order.status} cannot be cancelled."})
     if not in_cancel_window(order, now, settings):
         raise ApiError(
@@ -305,11 +293,6 @@ def cancel_order(session: Session, *, order: Order, user: User, settings: Settin
             release_office(session, order.office_for_kit.id, line.variant.sku, line.quantity)  # on-site kit
         else:
             release(line.variant, line.quantity)
-    if order.flag is not None and order.flag.status == FLAG_PENDING:
-        # Close the People team's open flag, so it cannot approve an order that was cancelled.
-        order.flag.status = FLAG_DECLINED
-        order.flag.decided_at = now
-        order.flag.decision_note = "Cancelled by the orderer before a decision."
     order.status = ORDER_CANCELLED
     order.cancelled_at = now
     ledger.reverse_charges(session, order, now=now)

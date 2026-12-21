@@ -45,7 +45,6 @@ MATRIX = [
     ("GET", "/api/admin/headcount", MANAGERS),  # manager: own team, no names
     ("GET", "/api/admin/spend", PEOPLE_ONLY),
     ("GET", "/api/admin/spend/funding", PEOPLE_ONLY),
-    ("POST", "/api/admin/flags/{id}/decide", PEOPLE_ONLY),
     ("GET", "/api/admin/batch", PEOPLE_ONLY),
     ("GET", "/api/admin/employees", PEOPLE_ONLY),
     ("GET", "/api/admin/orders", PEOPLE_ONLY),  # every order with who placed it; managers see counts only
@@ -65,7 +64,6 @@ BODY = {
     "POST /api/orders": {},
     "POST /api/help/messages": {"text": "hello"},
     "POST /api/gifting/requests": {},
-    "POST /api/admin/flags/{id}/decide": {"decision": "approve", "note": "x"},
     "POST /api/admin/starter-kits/{id}/override": {"note": "x"},
     "POST /api/admin/sizes/import": {"csv": ""},
 }
@@ -170,4 +168,3 @@ def test_managers_flags_are_read_only_and_own_team(client):
     assert body.status_code == 200, body.text
     teams = {(f.get("context") or {}).get("sender_team") for f in body.json()}
     assert teams <= {"Recruiting"}, f"manager sees other teams' flags: {teams}"
-    assert client.post("/api/admin/flags/1/decide", json={"decision": "approve", "note": "x"}, headers=H(MGR)).status_code == 403

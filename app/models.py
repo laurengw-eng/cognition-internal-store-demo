@@ -189,20 +189,17 @@ class OrderLine(Base):
 
 
 class Flag(Base):
-    """A flagged order waiting for the People team's decision."""
+    """A large order, recorded for visibility. The order goes through as any other; nothing decides the flag."""
 
     __tablename__ = "flags"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), unique=True)
-    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(20), default="visibility", index=True)
     threshold: Mapped[int] = mapped_column(Integer)
     breaches: Mapped[dict] = mapped_column(JSON)  # {product name: total quantity}
     context: Mapped[dict] = mapped_column(JSON)  # purpose, date needed, location, headcount
     created_at: Mapped[datetime] = mapped_column(DateTime)
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    decision_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     order: Mapped[Order] = relationship(back_populates="flag")
 
@@ -417,7 +414,7 @@ class ReconciliationItem(Base):
 
 
 class LedgerEntry(Base):
-    """Budget ledger. A charge per order line when it is placed (or approved, if flagged); a reversal on cancel.
+    """Budget ledger. A charge per order line when it is placed; a reversal on cancel.
 
     Amounts are integer cents and signed: charges are positive, reversals are the equal and opposite
     negative amount. Spend for a team and period is the sum of amounts (services/kpis.py).

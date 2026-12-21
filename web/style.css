@@ -723,3 +723,10 @@ body { padding-bottom: 40px; }
 /* Help chat: the sidebar link opens the full Help page; the button opens the chat beside the current page. */
 .help-split { display: block; margin-top: 6px; background: none; border: 0; padding: 4px 0; font: inherit; font-size: 13px; color: var(--muted); text-decoration: underline; cursor: pointer; }
 
+
+/* ---- Screens added for the demo (DECISIONS.md, "Added 20 Dec 2026"). */
+.radio-line { display: flex; align-items: center; gap: 10px; font-size: 15px; line-height: 1.4; cursor: pointer; }
+.radio-line input { margin: 0; width: 16px; height: 16px; flex: none; }
+.sub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sub-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-size: 14px; border-bottom: 1px solid var(--row-line); padding-bottom: 8px; }
+.sub-list a { text-decoration: underline; text-underline-offset: 4px; }

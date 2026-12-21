@@ -18,6 +18,7 @@ No Stripe checkout is built. Orders go to team budgets, not cards.
 - **What the build shows.** The rules that fix that, as working code with tests: stock that holds at checkout, the office rule, flags for large orders, a cancel window, ship-by dates in business days, and onboarding for starter kits.
 - **How the decisions were made.** Each rule cites its source in [DECISIONS.md](DECISIONS.md). Anything not yet confirmed is marked "to confirm".
 - **What is real and what is not.** The rules and the API are real and tested (see Tests). Everything that would touch another system is a stub, listed under "What is stubbed". Payments are out of scope.
+- **Screens added 20 Dec 2026.** My sizes (employee); Team (manager); the People team's Onboarding, Starter kits, Tasks, Sizes import, Employees and Reconciliation, linked from the Admin page. See DECISIONS.md, "Added 20 Dec 2026".
 - **Front end.** A clickable demo in `web/`. Every page follows design v3: the same left menu as Home, the same type scale and spacing, and no placeholder copy. Photos are the placeholder art until the owner uploads more.
 - **Still open.** The onboarding starter-kit rule, processing and transit days, and the managers' access level are to confirm. The owner's pending answers are listed as open items in [DECISIONS.md](DECISIONS.md).
 

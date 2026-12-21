@@ -112,6 +112,7 @@ def order_out(order: Order, user: User, settings: Settings) -> dict[str, Any]:
     out: dict[str, Any] = {
         "id": order.id,
         "ref": order.ref,
+        "kind": order.kind,
         "status": order.status,
         "placed_at": order.placed_at.isoformat() if order.placed_at else None,
         "date_needed": order.date_needed.isoformat(),

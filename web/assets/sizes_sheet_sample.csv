@@ -1,0 +1,13 @@
+employee_id,name,office,team,role,t_shirt_size,hoodie_size,consent,updated_on
+E-1001,John Doe,San Francisco,Marketing,Designer,M,L,true,2026-07-14
+E-1002,Jane Doe,San Francisco,Recruiting,Recruiter,S,S,true,2026-07-14
+E-1003,John Doe II,San Francisco,Engineering,Engineer,XL,XL,true,2026-07-14
+E-1004,Jane Doe II,San Francisco,People,People partner,XS,XS,false,2026-07-14
+E-1005,John Doe III,San Francisco,Sales,Account executive,L,,true,2026-07-14
+E-1006,Jane Doe III,San Francisco,Marketing,Content lead,XXL,XXL,true,2026-07-14
+E-2001,John Doe IV,London,Engineering,Engineer,M,M,true,2026-12-08
+E-2002,Jane Doe IV,London,Recruiting,Recruiter,L,M,true,2026-12-08
+E-2003,John Doe V,London,Sales,Account executive,XL,L,false,2026-12-08
+E-2004,Jane Doe V,London,Marketing,Designer,XS,S,true,2026-12-08
+E-2005,John Doe VI,London,People,People partner,S,S,true,2026-12-08
+E-2006,Jane Doe VI,London,Engineering,Engineer,XXL,XL,true,2026-12-08

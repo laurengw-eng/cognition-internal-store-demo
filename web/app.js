@@ -125,6 +125,11 @@
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(options.body);
     }
+    // A raw body (the sizes sheet as CSV text).
+    if (options.raw !== undefined) {
+      headers["Content-Type"] = "text/csv";
+      init.body = options.raw;
+    }
     return fetch("/api" + path, init)
       .then(function (res) {
         return res.text().then(function (text) {
@@ -299,15 +304,23 @@
         location.href = "signin.html";
       });
     }
-    if (isPeople() || isManager()) {
-      var nav = byId("nav");
-      var current = document.body.getAttribute("data-nav") || "";
-      var admin = document.createElement("a");
-      admin.href = "admin.html";
-      admin.textContent = "Admin";
-      if (current === "admin.html") { admin.className = "active"; admin.setAttribute("aria-current", "page"); }
-      nav.appendChild(admin);
+    var nav = byId("nav");
+    var current = document.body.getAttribute("data-nav") || "";
+    if (state.me.role === "member") {
+      // Employees see their own merch sizes; the link sits in the menu, since members have no Admin page.
+      appendNav(nav, "my-sizes.html", "My sizes", current);
     }
+    if (isPeople() || isManager()) {
+      appendNav(nav, "admin.html", "Admin", current);
+    }
+  }
+
+  function appendNav(nav, href, label, current) {
+    var link = document.createElement("a");
+    link.href = href;
+    link.textContent = label;
+    if (current === href) { link.className = "active"; link.setAttribute("aria-current", "page"); }
+    nav.appendChild(link);
   }
 
   function setHelp(open) {
@@ -614,10 +627,18 @@
       var qtys = {};
       var shortNote = "";
 
+      // The stock line's "Find substitute" button. Delegated, because the size table is redrawn on every change.
+      main.addEventListener("click", function (e) {
+        var button = e.target.closest ? e.target.closest("[data-find]") : null;
+        if (!button) return;
+        var entry = cat.bySku[button.getAttribute("data-find")];
+        if (entry) showSubstitutes(cat, p, entry.variant);
+      });
+
       function rowStatus(v, q) {
         if (v.available <= 0) {
-          return '<span class="stock-out">Out of stock · lead time ' + (v.lead_time_days || "?") + " days</span>" +
-            (v.substitute_sku ? '<br><span class="mono">Suggested substitute: ' + esc(substituteName(cat, v.substitute_sku)) + "</span>" : "");
+          return '<span class="stock-out">Out of stock</span> ' +
+            '<button type="button" class="btn secondary small" data-find="' + esc(v.sku) + '">Find substitute</button>';
         }
         if (q > v.available) return '<span class="stock-msg">' + v.available + " in stock</span>";
         return '<span class="mono">' + v.available + " in stock</span>";
@@ -663,20 +684,6 @@
           return '<button type="button" class="pill" data-colour="' + esc(c) + '" aria-pressed="' + (c === colour) + '">' + esc(c || "Standard") + "</button>";
         }).join("");
         var sku = variants[0] ? variants[0].sku.replace(/-[^-]+$/, "") : "";
-        var outOnes = variants.filter(function (v) { return v.available <= 0; });
-        var notices = "";
-        if (outOnes.length) {
-          notices = '<div class="notice"><span class="eyebrow">Out of stock</span>' +
-            outOnes.map(function (v) { return esc(v.size || "One size") + " is out of stock. Estimated lead time " + (v.lead_time_days || "?") + " days."; }).join("<br>") +
-            "</div>";
-        }
-        var subCards = outOnes.filter(function (v) { return v.substitute_sku; }).map(function (v) {
-          var sub = cat.bySku[v.substitute_sku];
-          var subAvail = sub ? sub.variant.available : 0;
-          return '<div class="card cw520"><p class="eyebrow">Suggested substitute</p>' +
-            "<h3>" + esc(substituteName(cat, v.substitute_sku)) + "</h3>" +
-            '<span class="mono">' + (subAvail > 0 ? subAvail + " in stock" : "Out of stock") + "</span></div>";
-        }).join("");
         renderInto(
           main,
           '<div class="pdp">' +
@@ -694,7 +701,6 @@
             '<p class="small" id="basket-total"></p>' +
             '<p class="stock-msg hidden" id="basket-warn">Some sizes are above what is in stock. Lower the quantity to add them.</p>' +
             '<div class="btn-row"><button type="button" class="btn" id="add-basket" disabled>Add 0 to basket</button></div>' +
-            notices + subCards +
             '<p class="pdp-note">You can order anything in stock. Quantities above what the warehouse holds cannot be ordered, and larger orders are flagged for People team review.</p>' +
             "</div></div>"
         );
@@ -705,6 +711,7 @@
           });
         });
         var sizeInputs = main.querySelectorAll("input[data-sku]");
+        // "Find substitute" sits in the stock line; the table is redrawn on each change, so the listener is on the page.
         var totalField = byId("total-qty");
         var oneSize = variants.length === 1 && variants[0].size === "One size";
         function sumSizes() { return variants.reduce(function (s, v) { return s + (qtys[v.sku] || 0); }, 0); }
@@ -755,13 +762,50 @@
     });
   }
 
-  function substituteName(cat, sku) {
-    var entry = cat.bySku[sku];
-    if (!entry) return sku;
-    var parts = [entry.product.name];
-    if (entry.variant.colour) parts.push(entry.variant.colour);
-    if (entry.variant.size && entry.variant.size !== "One size") parts.push(entry.variant.size);
+  // "Hoodie, Black, XL": a product's name with its colour and size, as the shop writes a variant.
+  function variantLabel(product, variant) {
+    var parts = [product.name];
+    if (variant.colour) parts.push(variant.colour);
+    if (variant.size && variant.size !== "One size") parts.push(variant.size);
     return parts.join(", ");
+  }
+
+  // Find substitute: in-stock items of the same kind, as a short list. The same kind is the same size kind (apparel or
+  // one size) in a shared collection; the same product's other in-stock items rank first, then the same size. Demo: the
+  // shopper picks; nothing is added to the basket and nothing is substituted for them.
+  var SUBSTITUTE_LIMIT = 6;
+  function showSubstitutes(cat, product, variant) {
+    var sameKind = cat.products.filter(function (p) {
+      if (p.id === product.id) return true;
+      if (p.size_kind !== product.size_kind) return false;
+      return (p.collections || []).some(function (c) { return (product.collections || []).indexOf(c) >= 0; });
+    });
+    var picks = [];
+    sameKind.forEach(function (p) {
+      (p.variants || []).forEach(function (v) {
+        if (v.sku === variant.sku || v.available <= 0) return;
+        // The same size comes first, then the same product: a missing XL is best replaced by an XL.
+        var sameSize = v.size === variant.size;
+        var rank = sameSize ? (p.id === product.id ? 0 : 1) : (p.id === product.id ? 2 : 3);
+        picks.push({ rank: rank, product: p, variant: v });
+      });
+    });
+    picks.sort(function (a, b) {
+      return a.rank - b.rank || a.product.name.localeCompare(b.product.name) || a.variant.sku.localeCompare(b.variant.sku);
+    });
+    var list = picks.slice(0, SUBSTITUTE_LIMIT).map(function (x) {
+      return '<li><a href="product.html?id=' + x.product.id + '">' + esc(variantLabel(x.product, x.variant)) + "</a>" +
+        '<span class="mono">' + x.variant.available + " in stock</span></li>";
+    }).join("");
+    popup(
+      "Substitutes for " + variantLabel(product, variant),
+      "Demo · in stock now",
+      (list
+        ? '<ul class="sub-list">' + list + "</ul>"
+        : '<p class="serif">Nothing else of this kind is in stock right now.</p>') +
+        '<p class="note">Demo: substitute suggestions are a phase two feature.</p>',
+      []
+    );
   }
 
   // Step 1: cart
@@ -1466,6 +1510,7 @@
     var periodState = { period: "month" };
     renderInto(main, '<div class="stack" id="admin-root"><div>' +
       header("Admin", "Admin") + (people ? '<p class="mono mt10">Cost visible to People team only</p>' : "") + "</div>" +
+      adminPagesHtml() +
       '<div id="admin-kpis"></div><div id="admin-flags"></div><div id="admin-stock"></div>' +
       (people ? '<div id="admin-orders"></div>' : "") +
       (people ? '<div class="two-col"><div id="admin-spend"></div><div id="admin-batch"></div></div>' : "") +
@@ -1614,6 +1659,403 @@
     }
   }
 
+  // ---- screens added for the demo (DECISIONS.md, "Added 20 Dec 2026") ---------------------
+  // Each page calls the endpoint the connected version would call and shows what the API returns. Check-offs,
+  // approvals, overrides and decisions go to the API, against the seeded demo database. Nothing leaves the demo.
+
+  var DEMO_OFFICES = ["San Francisco", "London"]; // the two offices in seed.py
+  var SAMPLE_SHEET_URL = "assets/sizes_sheet_sample.csv"; // a copy of data/sizes_sheet.csv (a test checks they match)
+  var FULFIL_LABELS = { on_site: "Assembled on site", ship: "Ship" };
+  var TASK_KIND_LABELS = { assemble_kit_on_site: "Assemble kit on site", ship_kit: "Ship kit", confirm_home_office: "Confirm home office" };
+  var TODO_LABELS = { open: "Open", appropriately_onboarded: "Appropriately onboarded" };
+  var TASK_LABELS = { open: "Open", done: "Done", cancelled: "Cancelled" };
+  var FLAG_LABELS = { pending: "Waiting for the People team", approved: "Approved", declined: "Declined" };
+  var RECON_LABELS = { event_conflict: "Event came again with other details", tracking_replaced: "New tracking number" };
+
+  // The Admin page's section list. Each link shows only to the roles it is for.
+  var ADMIN_PAGES = [
+    { href: "people-onboarding.html", label: "Onboarding", roles: ["people_team"] },
+    { href: "people-starter-kits.html", label: "Starter kits", roles: ["people_team"] },
+    { href: "people-tasks.html", label: "Tasks", roles: ["people_team"] },
+    { href: "people-sizes-import.html", label: "Sizes import", roles: ["people_team"] },
+    { href: "people-employees.html", label: "Employees", roles: ["people_team"] },
+    { href: "people-reconciliation.html", label: "Reconciliation", roles: ["people_team"] },
+    { href: "team.html", label: "Team", roles: ["manager"] }
+  ];
+
+  function adminPagesHtml() {
+    var links = ADMIN_PAGES.filter(function (p) { return p.roles.indexOf(state.me.role) >= 0; });
+    if (!links.length) return "";
+    return '<div class="card"><p class="eyebrow">Pages</p><div class="btn-row">' +
+      links.map(function (p) { return '<a class="btn secondary small" href="' + p.href + '">' + esc(p.label) + "</a>"; }).join("") +
+      "</div></div>";
+  }
+
+  function screen(eyebrow, title, sub, body) {
+    return '<div class="stack">' + header(eyebrow, title, sub) + body +
+      '<p class="small muted">Demo data from the seeded database.</p></div>';
+  }
+
+  function refused(main, title, who) {
+    renderInto(main, '<div class="stack">' + header("Admin", title) + errorNotice("This page is for " + who + ".") + "</div>");
+  }
+
+  // A write to the API. On success calls done(data); otherwise shows the API's message.
+  function change(path, body, done) {
+    return api(path, { method: "POST", body: body }).then(function (r) {
+      if (!r.ok) return toast(messageOf(r));
+      if (done) done(r.data);
+    });
+  }
+
+  function countRow(label, n) {
+    return "<tr><td>" + esc(label) + '</td><td class="num">' + esc(n) + "</td></tr>";
+  }
+
+  // My sizes (employee). The signed-in person's own row, read only.
+  function pageMySizes(main) {
+    return api("/me/sizes").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var s = r.data;
+      var kept = s.on_file && s.consent;
+      var body = kept
+        ? '<div class="card cw560"><table class="table"><thead><tr><th>Item</th><th>Your size</th></tr></thead><tbody>' +
+          "<tr><td>T-shirt</td><td>" + esc(s.t_shirt_size || "Not set") + "</td></tr>" +
+          "<tr><td>Hoodie</td><td>" + esc(s.hoodie_size || "Not set") + "</td></tr>" +
+          '</tbody></table><p class="small muted">Last updated ' + esc(fmtDay(s.updated_on)) + "</p></div>"
+        : '<div class="card cw560"><p class="serif">' +
+          (s.on_file ? "No sizes are kept for you, because you did not agree to share them." : "No sizes are on file for you yet.") +
+          "</p></div>";
+      renderInto(
+        main,
+        screen(
+          "Employee · read only",
+          "My sizes",
+          "Your sizes are kept and used for event merch. You can see only your own.",
+          body +
+            '<p class="serif cw560">This page is read only.</p>' +
+            '<div class="btn-row"><a class="btn" href="index.html">Go to the shop</a></div>'
+        )
+      );
+    });
+  }
+
+  // Team (manager). The team's flags, read only, and its headcount as counts. No names, costs or individual sizes.
+  function pageTeam(main) {
+    if (!isManager()) return refused(main, "Team", "managers");
+    return Promise.all([api("/admin/headcount"), api("/admin/flags?status=all")]).then(function (res) {
+      var heads = res[0];
+      var flags = res[1];
+      var headBox = !heads.ok
+        ? errorNotice(messageOf(heads))
+        : heads.data.length
+          ? heads.data.map(function (t) {
+            return '<div class="kpis"><div class="card flex1"><p class="mono">Headcount · ' + esc(t.team) + '</p><span class="value">' + esc(t.headcount) +
+              '</span></div><div class="card flex1"><p class="mono">Agreed to share sizes</p><span class="value">' + esc(t.consented) + "</span></div></div>";
+          }).join("")
+          : '<p class="empty">No one is recorded on your team yet.</p>';
+      var flagBox = !flags.ok
+        ? errorNotice(messageOf(flags))
+        : flags.data.length
+          ? '<table class="table"><thead><tr><th>Order</th><th>Status</th><th>Over the threshold</th><th>Purpose</th><th>Needed by</th><th class="num">Headcount</th></tr></thead><tbody>' +
+            flags.data.map(function (f) {
+              var c = f.context || {};
+              var over = Object.keys(f.breaches || {}).map(function (name) { return esc(name) + " × " + f.breaches[name]; }).join("<br>");
+              var headcount = c.headcount === null || c.headcount === undefined ? "Not given" : c.headcount;
+              return "<tr><td>" + esc(f.order_ref) + "</td><td>" + esc(FLAG_LABELS[f.status] || f.status) + "</td><td>" + over +
+                "</td><td>" + esc(c.purpose || "Not given") + "</td><td>" + esc(fmtDay(c.date_needed)) + '</td><td class="num">' + esc(headcount) + "</td></tr>";
+            }).join("") + "</tbody></table>"
+          : '<p class="empty">No flags for your team.</p>';
+      renderInto(
+        main,
+        screen(
+          "Manager · read only",
+          "Team",
+          "Your team's flagged orders and headcount. Counts only: no names, and no costs.",
+          '<div class="stack sm"><p class="eyebrow">Headcount</p>' + headBox + "</div>" +
+            '<div class="stack sm"><p class="eyebrow">Flagged orders</p>' + flagBox + "</div>"
+        )
+      );
+    });
+  }
+
+  // Onboarding (People team). Each starter's to-do; check-off closes it.
+  function pageOnboarding(main) {
+    if (!isPeople()) return refused(main, "Onboarding", "the People team");
+    return api("/admin/onboarding?status=all").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var rows = r.data.map(function (t) {
+        var kit = t.kit ? esc(t.kit.order_ref) + " · " + esc(STATUS_LABELS[t.kit.status] || t.kit.status) : "No kit";
+        var action = t.status === "open"
+          ? '<button type="button" class="btn secondary small" data-check="' + t.id + '">Check off</button>'
+          : '<span class="small muted">Checked off</span>';
+        return "<tr><td>" + esc(t.name) + '<br><span class="mono">' + esc(t.employee_id) + "</span></td><td>" + esc(t.office) +
+          "</td><td>" + esc(fmtDay(t.start_date)) + "</td><td>" + kit + '</td><td class="num">' + esc(t.open_tasks) + "</td><td>" +
+          esc(TODO_LABELS[t.status] || t.status) + "</td><td>" + action + "</td></tr>";
+      }).join("");
+      renderInto(
+        main,
+        screen(
+          "People team · onboarding",
+          "Onboarding",
+          "Check a to-do off once the starter's kit work is done.",
+          r.data.length
+            ? '<table class="table"><thead><tr><th>Starter</th><th>Office</th><th>Start date</th><th>Starter kit</th><th class="num">Open tasks</th><th>To-do</th><th></th></tr></thead><tbody>' +
+              rows + "</tbody></table>"
+            : '<p class="empty">No one is in onboarding yet.</p>'
+        )
+      );
+      main.querySelectorAll("[data-check]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          change("/admin/onboarding/" + b.getAttribute("data-check") + "/check-off", undefined, function () {
+            toast("Checked off.");
+            pageOnboarding(main);
+          });
+        });
+      });
+    });
+  }
+
+  // The override popup: office, fulfilment or ship-by date, with a required note. Only what is changed is sent.
+  function overridePopup(kit, done) {
+    var offices = '<option value="">Keep as it is</option>' + DEMO_OFFICES.map(function (name) {
+      return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
+    }).join("");
+    var body =
+      '<label class="field"><span class="label">Office, now ' + esc(kit.kit_office || "not set") + '</span><select id="ov-office">' + offices + "</select></label>" +
+      '<label class="field"><span class="label">Fulfilment</span><select id="ov-fulfil">' +
+      '<option value="">Keep as it is</option><option value="on_site">Assembled on site</option><option value="ship">Ship</option></select></label>' +
+      '<label class="field"><span class="label">Ship by, for a shipped kit</span><input class="input" type="date" id="ov-ship-by"></label>' +
+      '<label class="field"><span class="label">Note, required</span><textarea id="ov-note" maxlength="300" placeholder="Why this change"></textarea></label>' +
+      '<p class="note">Only what you change is saved, with your note and your name. The kit stays a draft, so it can still be approved.</p>';
+    popup("Override " + kit.ref, "People team · draft kit", body, [
+      {
+        label: "Save override",
+        onClick: function (scrim, close) {
+          var note = scrim.querySelector("#ov-note").value.trim();
+          if (!note) return toast("Write a note. It is required.");
+          var payload = { note: note };
+          var office = scrim.querySelector("#ov-office").value;
+          if (office) payload.office = office;
+          var fulfil = scrim.querySelector("#ov-fulfil").value;
+          if (fulfil) payload.fulfilment = fulfil;
+          var shipBy = scrim.querySelector("#ov-ship-by").value;
+          if (shipBy) payload.ship_by = shipBy;
+          if (Object.keys(payload).length === 1) return toast("Change the office, the fulfilment or the ship-by date first.");
+          api("/admin/starter-kits/" + kit.id + "/override", { method: "POST", body: payload }).then(function (r) {
+            if (!r.ok) return toast(messageOf(r));
+            close();
+            toast("Override saved, with your note.");
+            done();
+          });
+        }
+      },
+      { label: "Cancel", secondary: true }
+    ]);
+  }
+
+  // Starter kits (People team). The kit drafts from onboarding: approve, or override. There is no decline.
+  function pageStarterKits(main) {
+    if (!isPeople()) return refused(main, "Starter kits", "the People team");
+    return api("/orders?all=true").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var kits = r.data.filter(function (o) { return o.kind === "starter_kit"; });
+      var rows = kits.map(function (o) {
+        var last = (o.overrides || []).slice(-1)[0];
+        var lastOverride = last
+          ? esc(last.note) + '<br><span class="small muted">' + esc(last.by) + ", " + esc(fmtTime(last.at)) + "</span>"
+          : "None";
+        var actions = o.status === "draft_pending_approval"
+          ? '<div class="btn-row"><button type="button" class="btn small" data-approve="' + o.id + '">Approve</button>' +
+            '<button type="button" class="btn secondary small" data-override="' + o.id + '">Override</button></div>'
+          : '<span class="small muted">None</span>';
+        var shipBy = o.fulfilment === "on_site" ? "Not needed" : o.ship_by ? fmtDay(o.ship_by) : "Not set";
+        return "<tr><td>" + historyRef(o) + "</td><td>" + historyStatus(o) + "</td><td>" + esc(o.kit_office || "Not set") +
+          "</td><td>" + esc(FULFIL_LABELS[o.fulfilment] || "Not set") + "</td><td>" + esc(shipBy) + "</td><td>" + historyItems(o) +
+          "</td><td>" + lastOverride + "</td><td>" + actions + "</td></tr>";
+      }).join("");
+      renderInto(
+        main,
+        screen(
+          "People team · starter kits",
+          "Starter kits",
+          "Kits wait here as drafts until you approve them. Nothing is charged or reserved before approval.",
+          kits.length
+            ? '<table class="table"><thead><tr><th>Kit</th><th>Status</th><th>Office</th><th>Fulfilment</th><th>Ship by</th><th>Items</th><th>Last override</th><th></th></tr></thead><tbody>' +
+              rows + "</tbody></table>"
+            : '<p class="empty">No starter kits yet.</p>'
+        )
+      );
+      main.querySelectorAll("[data-approve]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          change("/admin/starter-kits/" + b.getAttribute("data-approve") + "/approve", undefined, function () {
+            toast("Approved. Stock is reserved and the charge is written.");
+            pageStarterKits(main);
+          });
+        });
+      });
+      main.querySelectorAll("[data-override]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var kit = kits.filter(function (o) { return String(o.id) === b.getAttribute("data-override"); })[0];
+          if (kit) overridePopup(kit, function () { pageStarterKits(main); });
+        });
+      });
+    });
+  }
+
+  // Tasks (People team). Each task is checked off here; a kit task waits for its kit's approval.
+  function pageTasks(main) {
+    if (!isPeople()) return refused(main, "Tasks", "the People team");
+    return api("/admin/tasks?status=all").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var rows = r.data.map(function (t) {
+        var action = t.status === "open"
+          ? '<button type="button" class="btn secondary small" data-task="' + t.id + '">Check off</button>'
+          : "";
+        return "<tr><td>" + esc(t.title) + "</td><td>" + esc(TASK_KIND_LABELS[t.kind] || t.kind) + "</td><td>" + esc(t.office || "") +
+          "</td><td>" + esc(t.employee_id || "") + "</td><td>" + esc(t.order_ref || "") + "</td><td>" +
+          esc(t.due_date ? fmtDay(t.due_date) : "") + "</td><td>" + esc(TASK_LABELS[t.status] || t.status) + "</td><td>" + action + "</td></tr>";
+      }).join("");
+      renderInto(
+        main,
+        screen(
+          "People team · tasks",
+          "Tasks",
+          "Work for the People team: kit assembly, shipping and home offices.",
+          r.data.length
+            ? '<table class="table"><thead><tr><th>Task</th><th>Kind</th><th>Office</th><th>Starter</th><th>Order</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>' +
+              rows + "</tbody></table>"
+            : '<p class="empty">No tasks yet.</p>'
+        )
+      );
+      main.querySelectorAll("[data-task]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          change("/admin/tasks/" + b.getAttribute("data-task") + "/check-off", undefined, function () {
+            toast("Checked off.");
+            pageTasks(main);
+          });
+        });
+      });
+    });
+  }
+
+  // Sizes import (People team). The bundled sample sheet is the default choice; a CSV from this computer also works.
+  function pageSizesImport(main) {
+    if (!isPeople()) return refused(main, "Sizes import", "the People team");
+    renderInto(
+      main,
+      screen(
+        "People team · sizes import",
+        "Sizes import",
+        "Upload the sizes sheet as CSV. It fills the employee records the office batch reads, and onboarding writes to the same records.",
+        '<div class="card cw560"><p class="label">Choose the sheet</p>' +
+          '<label class="radio-line"><input type="radio" name="sheet-source" value="sample" checked> Bundled sample sheet: 12 invented rows, six in San Francisco and six in London</label>' +
+          '<label class="radio-line"><input type="radio" name="sheet-source" value="file"> A CSV file from this computer</label>' +
+          '<input class="input" type="file" id="sheet-file" accept=".csv,text/csv" disabled>' +
+          '<div class="btn-row"><button type="button" class="btn" id="sheet-import">Import sheet</button></div></div>' +
+          '<div id="sheet-result"></div>'
+      )
+    );
+    main.querySelectorAll('input[name="sheet-source"]').forEach(function (radio) {
+      radio.addEventListener("change", function () { byId("sheet-file").disabled = radio.value !== "file"; });
+    });
+    byId("sheet-import").addEventListener("click", function () {
+      var fromFile = main.querySelector('input[name="sheet-source"]:checked').value === "file";
+      var file = byId("sheet-file").files[0];
+      var loaded = fromFile
+        ? file
+          ? file.text().then(function (text) { return { text: text, name: file.name }; })
+          : Promise.reject(new Error("Choose a CSV file first."))
+        : fetch(SAMPLE_SHEET_URL)
+          .then(function (res) {
+            if (!res.ok) throw new Error("The bundled sample sheet is missing.");
+            return res.text();
+          })
+          .then(function (text) { return { text: text, name: "bundled sample sheet" }; });
+      loaded.then(function (sheet) {
+        return api("/admin/sizes/import?source_name=" + encodeURIComponent(sheet.name), { method: "POST", raw: sheet.text });
+      }).then(function (r) {
+        if (!r.ok) return toast(messageOf(r));
+        var d = r.data;
+        byId("sheet-result").innerHTML =
+          '<div class="card cw560 mt12"><p class="eyebrow">Import result</p>' +
+          '<p class="serif">' + esc(d.message || "The sheet was imported.") + "</p>" +
+          '<table class="table"><tbody>' +
+          countRow("Rows in the sheet", d.rows) +
+          countRow("Added", d.added) +
+          countRow("Updated", d.updated) +
+          countRow("Kept: a newer record is already on file", d.kept_newer) +
+          countRow("Sizes not kept: no consent", d.sizes_withheld) +
+          countRow("Consent withdrawn", (d.consent_withdrawn || []).length) +
+          "</tbody></table></div>";
+      }).catch(function (error) {
+        toast(error.message || "The sheet could not be read.");
+      });
+    });
+  }
+
+  // Employees (People team). Names and sizes: the People team only.
+  function pageEmployees(main) {
+    if (!isPeople()) return refused(main, "Employees", "the People team");
+    return api("/admin/employees").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var rows = r.data.map(function (e) {
+        return "<tr><td>" + esc(e.employee_id) + "</td><td>" + esc(e.name) + "</td><td>" + esc(e.office) + "</td><td>" + esc(e.team) +
+          "</td><td>" + esc(e.job_role) + "</td><td>" + esc(e.consent ? "Yes" : "No") + "</td><td>" + esc(e.t_shirt_size || "Not kept") +
+          "</td><td>" + esc(e.hoodie_size || "Not kept") + "</td><td>" + esc(fmtDay(e.updated_on)) + "</td></tr>";
+      }).join("");
+      renderInto(
+        main,
+        screen(
+          "People team only · names and sizes",
+          "Employees",
+          "Every employee on the sizes sheet and from onboarding. Sizes are shown only where the person agreed to share them.",
+          r.data.length
+            ? '<table class="table"><thead><tr><th>ID</th><th>Name</th><th>Office</th><th>Team</th><th>Role</th><th>Consent</th><th>T-shirt</th><th>Hoodie</th><th>Last updated</th></tr></thead><tbody>' +
+              rows + "</tbody></table>"
+            : '<p class="empty">No employees yet. Import the sizes sheet.</p>'
+        )
+      );
+    });
+  }
+
+  // Reconciliation (People team). Warehouse updates held for a decision. Approve applies a replaced tracking number
+  // and sends its emails; a conflicting event can only be declined.
+  function pageReconciliation(main) {
+    if (!isPeople()) return refused(main, "Reconciliation", "the People team");
+    return api("/admin/reconciliations?status=open").then(function (r) {
+      if (!r.ok) return renderInto(main, errorNotice(messageOf(r)));
+      var cards = r.data.map(function (item) {
+        var replaced = item.kind === "tracking_replaced";
+        var approve = replaced ? '<button type="button" class="btn small" data-recon="approve:' + item.id + '">Approve</button>' : "";
+        var hint = replaced
+          ? "Approving sends the tracking emails to the sender and the recipient. Nothing is sent before you approve."
+          : "A conflicting warehouse event is never applied. Decline it to close the item.";
+        return '<div class="card"><p class="eyebrow">' + esc(RECON_LABELS[item.kind] || item.kind) + " · " + esc(item.order_ref || "No order") + "</p>" +
+          '<p class="serif">' + esc(item.summary) + '</p><p class="small muted">' + esc(hint) + "</p>" +
+          '<div class="btn-row">' + approve + '<button type="button" class="btn secondary small" data-recon="decline:' + item.id + '">Decline</button></div></div>';
+      }).join("");
+      renderInto(
+        main,
+        screen(
+          "People team · warehouse",
+          "Reconciliation",
+          "Warehouse updates held for a decision. Nothing changes, and nothing is sent, until you decide.",
+          r.data.length ? '<div class="stack sm">' + cards + "</div>" : '<p class="empty">No open items.</p>'
+        )
+      );
+      main.querySelectorAll("[data-recon]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var parts = b.getAttribute("data-recon").split(":");
+          change("/admin/reconciliations/" + parts[1] + "/decide", { decision: parts[0] }, function () {
+            toast(parts[0] === "approve" ? "Approved. Demo: the tracking emails are recorded, not sent." : "Declined. Nothing was changed.");
+            pageReconciliation(main);
+          });
+        });
+      });
+    });
+  }
+
   // Sign-in (mock: the email must be a demo account; the passcode is 000000)
   function pageSignin() {
     var main = byId("main");
@@ -1694,7 +2136,15 @@
     placed: function (main) { return pageOrderView(main, true); },
     order: function (main) { return pageOrderView(main, false); },
     help: pageHelp,
-    admin: pageAdmin
+    admin: pageAdmin,
+    "my-sizes": pageMySizes,
+    team: pageTeam,
+    "people-onboarding": pageOnboarding,
+    "people-starter-kits": pageStarterKits,
+    "people-tasks": pageTasks,
+    "people-sizes-import": pageSizesImport,
+    "people-employees": pageEmployees,
+    "people-reconciliation": pageReconciliation
   };
 
   function start() {

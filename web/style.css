@@ -479,13 +479,17 @@ p { margin: 0; }
 .v3 .nav a:hover { text-decoration: none; }
 .v3 .nav a.active { background: #ebe9e6; font-weight: 600; border-left: 0; color: #0a0a0a; }
 .v3 .sidebar-foot { gap: 12px; padding: 16px 28px 0; border-top: 1px solid #dcdad7; }
-.v3 .help-toggle { font-size: 15px; padding: 0; }
+.v3 .help-toggle { font-size: 15px; padding: 0; text-decoration: none; }
 .v3 .help-toggle svg { width: 18px; height: 18px; }
 .v3 .who { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; color: #6b6b6b; }
 .v3 .who b { font-weight: 500; color: #0a0a0a; }
-.v3 .who button { font: inherit; color: #0a0a0a; }
+.v3 .who button { font: inherit; color: #0a0a0a; text-decoration: none; }
 .v3 .help-split { margin: -4px 0 0 28px; padding: 0; font-size: 13px; text-align: left; color: #6b6b6b; text-decoration: none; }
 .v3 .help-split:hover { color: #0a0a0a; text-decoration: underline; text-underline-offset: 3px; }
+.column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar { padding: 32px 56px 0; }
+.topbar .brand { padding: 0; font-size: 17px; font-weight: 600; text-decoration: none; color: #0a0a0a; }
+.topbar .brand span { font-weight: 400; color: #6b6b6b; }
 
 .v3 .main { padding: 40px 48px 24px; gap: 32px; min-height: 100vh; }
 .v3 .home-head { display: flex; justify-content: space-between; align-items: center; gap: 24px; }

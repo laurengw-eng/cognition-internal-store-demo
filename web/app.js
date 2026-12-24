@@ -247,18 +247,23 @@
     app.insertAdjacentHTML(
       "afterbegin",
       '<aside class="sidebar" aria-label="Main navigation">' +
-        brand +
         '<nav class="nav" id="nav">' + links + "</nav>" +
         '<div class="sidebar-foot">' +
         '<div class="who" id="who"></div>' +
           '<a class="help-toggle" href="help.html">' + ICON_HELP + "Help chat</a>" +
-          '<button type="button" class="help-split" id="help-toggle" aria-expanded="false">Open beside this page</button>' +
+          '<button type="button" class="help-split" id="help-toggle" aria-expanded="false">Split Screen <span aria-hidden="true">&gt;</span></button>' +
         "</div></aside>"
     );
     var main = byId("main");
+    // The brand sits in a header above the page; the help panel sits beside that column.
+    var column = document.createElement("div");
+    column.className = "column";
+    main.parentNode.insertBefore(column, main);
+    column.insertAdjacentHTML("afterbegin", '<header class="topbar">' + brand + "</header>");
+    column.appendChild(main);
     // Every page says what it is: a wireframe demo, not the company's website.
     document.body.insertAdjacentHTML("beforeend", '<p class="demo-note" role="note">This is not an actual Cognition website. This was a wireframe demo.</p>');
-    main.insertAdjacentHTML(
+    column.insertAdjacentHTML(
       "beforebegin",
       '<aside class="help-panel" id="help-panel" aria-label="Help chat">' +
         '<div class="btn-row between"><span class="eyebrow"><img class="bot-avatar" src="assets/help-bot.png" alt="" width="36" height="36"> Help chat · phase one</span>' +
